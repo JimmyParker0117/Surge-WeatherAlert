@@ -1,8 +1,26 @@
-// Shanghai Weather Alert v3.1
+// Shanghai Weather Alert v3.2
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
 const areas=['宝山区','全市','上海市','上海全市','上海市全市'];
+
+// Twemoji graphics by Twitter, Inc. and other contributors (CC BY 4.0).
+// https://github.com/twitter/twemoji/tree/v14.0.2#license
+const iconBase = 'https://raw.githubusercontent.com/twitter/twemoji/v14.0.2/assets/72x72/';
+const warningIcons = new Map([
+ ['低温', '❄'], ['寒潮', '❄'], ['霜冻', '❄'], ['暴雪', '🌨'],
+ ['高温', '🌡'], ['暴雨', '🌧'], ['短时强降水', '🌧'],
+ ['雷电', '⚡'], ['雷暴大风', '⛈'], ['大风', '💨'], ['台风', '🌀'],
+ ['大雾', '🌫'], ['霾', '🌫'], ['沙尘暴', '🌫'],
+ ['道路结冰', '🧊'], ['冰雹', '🧊'], ['干旱', '☀'],
+]);
+
+function notify(title, subtitle, body, type) {
+ const icon = warningIcons.get(type) || '⚠';
+ const filename = icon.codePointAt(0).toString(16) + '.png';
+ $notification.post(title, subtitle, body, {url: PAGE, 'media-url': iconBase + filename});
+}
+
 function parse(body){
  let s=String(body).trim().replace(/^\uFEFF/,'');const m=s.match(/^alarm_callback\s*\(([\s\S]*)\)\s*;?$/);if(m)s=m[1];
  const data=JSON.parse(s);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('接口格式异常');
@@ -31,9 +49,8 @@ function transition(state,current,now){
  state.active=next;state.missing=missing;state.initialized=true;return events;
 }
 function run(){
+ if(typeof $argument!=='undefined'&&$argument==='test'){notify('🔵 低温蓝色预警 · 测试','上海气象预警','图标预览，非真实预警','低温');return $done();}
  let state={};try{state=JSON.parse($persistentStore.read(KEY)||'{}');if(!state||typeof state!=='object')throw Error('存储异常');}catch(e){console.log('读取状态失败: '+e);return $done();}
- const notify=(a,b,c)=>$notification.post(a,b,c,{url:PAGE});
- if(typeof $argument!=='undefined'&&$argument==='test'){notify('上海气象预警 · 测试','通知测试','非真实预警');return $done();}
  $httpClient.get({url:URL+'?callback=alarm_callback&_='+Date.now(),headers:{Referer:'https://sh.weather.com.cn/','Accept':'*/*','Cache-Control':'no-cache'},timeout:20},(err,res,body)=>{try{
   if(err||!res||Number(res.status)!==200||!body)throw Error('请求失败 '+(err||(res&&res.status)||''));
   const d=parse(body);const events=transition(state,d.active,Date.now());
@@ -41,9 +58,9 @@ function run(){
   console.log('接口原始 '+d.total+' 条；目标地区 '+Object.keys(d.active).length+' 条；状态变化 '+events.length+' 条');
   const emoji={'蓝色':'🔵','黄色':'🟡','橙色':'🟠','红色':'🔴'};
   for(const e of events){const a=e.a;const title=a.type+a.level+'预警';
-   if(e.kind==='end')notify('🟢 '+title+' 已退出有效列表',a.area,'连续两次查询未发现该预警，可能已解除或到期；以官方发布为准。');
-   else if(e.kind==='change')notify((emoji[a.level]||'')+' '+title,a.area+' · '+e.b.level+' → '+a.level,a.content);
-   else notify((emoji[a.level]||'')+' '+title,a.area,a.content);
+   if(e.kind==='end')notify('🟢 '+title+' 已退出有效列表',a.area,'连续两次查询未发现该预警，可能已解除或到期；以官方发布为准。',a.type);
+   else if(e.kind==='change')notify((emoji[a.level]||'')+' '+title,a.area+' · '+e.b.level+' → '+a.level,a.content,a.type);
+   else notify((emoji[a.level]||'')+' '+title,a.area,a.content,a.type);
   }
  }catch(e){console.log('检测异常（不判断解除）: '+e);if(state.missing&&Object.keys(state.missing).length){state.missing={};$persistentStore.write(JSON.stringify(state),KEY);}}finally{$done();}});
 }
