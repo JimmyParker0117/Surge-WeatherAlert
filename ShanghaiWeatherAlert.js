@@ -1,4 +1,4 @@
-// Shanghai Weather Alert v3.3
+// Shanghai Weather Alert v3.4
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
@@ -102,10 +102,16 @@ function checkAqi(done) {
 }
 
 function run(){
- if(typeof $argument!=='undefined'&&$argument==='test'){notify('🔵 低温蓝色预警 · 测试','上海气象预警','图标预览，非真实预警','低温');return $done();}
- let pending = 2;
+ const argument = typeof $argument === 'string' ? $argument : '';
+ if(argument==='test'){notify('🔵 低温蓝色预警 · 测试','上海气象预警','图标预览，非真实预警','低温');return $done();}
+ const options = new Map(argument.split('&').map(part => part.split('=', 2)));
+ const enabled = name => !/^(?:0|false)$/i.test((options.get(name) || '').trim());
+ const checks = [];
+ if (enabled('weather')) checks.push(checkWeather);
+ if (enabled('aqi')) checks.push(checkAqi);
+ let pending = checks.length;
+ if (pending === 0) return $done();
  const done = () => { if (--pending === 0) $done(); };
- checkWeather(done);
- checkAqi(done);
+ for (const check of checks) check(done);
 }
 if(typeof module!=='undefined'&&typeof $httpClient==='undefined')module.exports={parse,transition};else run();
