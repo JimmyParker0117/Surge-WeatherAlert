@@ -12,6 +12,8 @@ https://raw.githubusercontent.com/JimmyParker0117/Surge-WeatherAlert/main/Shangh
 
 模块每 10 分钟检查一次上海全市及宝山区气象灾害预警，也设置了每 600 秒检查远程脚本更新。首次发现预警或预警等级改变时通知一次，持续生效时静默。连续两次正常查询均未发现该预警后，提示预警已退出有效列表。是否正式解除以官方发布为准。
 
+气象通知按预警类型和等级选用 [NaTyphoon 气象预警图标总览](https://www.natyphoon.top/website/Viewer/?Read=WAS) 中的标志（转为 PNG 附件）。找不到匹配的类型和等级时，通知使用通用图标。地方性预警标志以当地气象台发布为准。
+
 同一模块也检查上海市中心的美国 AQI。检测日志会显示数值。AQI 达到 101 时通知一次，通知包含 AQI 数字和等级。持续超过 100 时静默，回到 100 或以下后再次超过才提醒。
 
 AQI 是 [Open-Meteo](https://open-meteo.com/en/docs/air-quality-api) 提供的 [CAMS Global](https://atmosphere.copernicus.eu/) 模型估算，代表上海市中心附近的网格点。等级参照 [美国 EPA 的 AirNow 指南](https://www.airnow.gov/aqi/aqi-basics/)。

@@ -1,4 +1,4 @@
-// Shanghai Weather Alert v3.4
+// Shanghai Weather Alert v3.5
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
@@ -6,6 +6,15 @@ const AQI_KEY = 'ShanghaiWeatherAlert.usAqi';
 // Shanghai city-center estimate from Open-Meteo and CAMS Global.
 const AQI_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=31.2304&longitude=121.4737&current=us_aqi&domains=cams_global&timeformat=unixtime';
 const AQI_THRESHOLD = 100;
+const WEATHER_SIGNS_URL = 'https://raw.githubusercontent.com/JimmyParker0117/Surge-WeatherAlert/main/weather-signs/';
+// These matching type and level combinations are available as PNGs in the repository.
+const signLevels = new Map([
+ ['暴雪', '蓝黄橙红'], ['暴雨', '蓝黄橙红'], ['冰雹', '蓝黄橙红'], ['大风', '蓝黄橙红'],
+ ['大雾', '蓝黄橙红'], ['道路结冰', '蓝黄橙红'], ['干旱', '蓝黄橙红'], ['高温', '蓝黄橙红'],
+ ['寒潮', '蓝黄橙红'], ['雷电', '蓝黄橙红'], ['霾', '蓝黄橙红'], ['沙尘暴', '蓝黄橙红'],
+ ['霜冻', '蓝黄橙'], ['台风', '白蓝黄橙红'], ['低温', '蓝黄橙红'], ['雷雨大风', '蓝黄橙红'],
+ ['雷暴大风', '蓝黄橙红'], ['冰冻', '蓝黄橙红'], ['持续低温', '蓝黄'], ['强对流', '蓝黄橙红'],
+]);
 const areas=['宝山区','全市','上海市','上海全市','上海市全市'];
 
 // Twemoji graphics by Twitter, Inc. and other contributors (CC BY 4.0).
@@ -19,10 +28,14 @@ const warningIcons = new Map([
  ['道路结冰', '🧊'], ['冰雹', '🧊'], ['干旱', '☀'],
 ]);
 
-function notify(title, subtitle, body, type, url = PAGE) {
+function notify(title, subtitle, body, type, url = PAGE, level = '') {
+ const color = level.replace(/色$/, '');
+ const hasSign = color.length === 1 && signLevels.get(type)?.includes(color);
  const icon = warningIcons.get(type) || '⚠';
- const filename = icon.codePointAt(0).toString(16) + '.png';
- $notification.post(title, subtitle, body, {url, 'media-url': iconBase + filename});
+ const media = hasSign
+  ? WEATHER_SIGNS_URL + encodeURIComponent(type + color) + '.png'
+  : iconBase + icon.codePointAt(0).toString(16) + '.png';
+ $notification.post(title, subtitle, body, {url, 'media-url': media});
 }
 
 function parse(body){
@@ -59,11 +72,15 @@ function checkWeather(done){
   const d=parse(body);const events=transition(state,d.active,Date.now());
   if(!$persistentStore.write(JSON.stringify(state),KEY))throw Error('状态保存失败');
   console.log('接口原始 '+d.total+' 条；目标地区 '+Object.keys(d.active).length+' 条；状态变化 '+events.length+' 条');
-  const emoji={'蓝色':'🔵','黄色':'🟡','橙色':'🟠','红色':'🔴'};
-  for(const e of events){const a=e.a;const title=a.type+a.level+'预警';
-   if(e.kind==='end')notify('🟢 '+title+' 已退出有效列表',a.area,'连续两次查询未发现该预警，可能已解除或到期；以官方发布为准。',a.type);
-   else if(e.kind==='change')notify((emoji[a.level]||'')+' '+title,a.area+' · '+e.b.level+' → '+a.level,a.content,a.type);
-   else notify((emoji[a.level]||'')+' '+title,a.area,a.content,a.type);
+  const emoji = {'白色':'⚪','蓝色':'🔵','黄色':'🟡','橙色':'🟠','红色':'🔴'};
+  for (const {kind, a, b} of events) {
+   const title = a.type + a.level + '预警';
+   if (kind === 'end') {
+    notify('🟢 ' + title + ' 已退出有效列表', a.area, '连续两次查询未发现该预警，可能已解除或到期；以官方发布为准。', a.type, PAGE, a.level);
+   } else {
+    const subtitle = kind === 'change' ? a.area + ' · ' + b.level + ' → ' + a.level : a.area;
+    notify(((emoji[a.level] || '') + ' ' + title).trim(), subtitle, a.content, a.type, PAGE, a.level);
+   }
   }
  }catch(e){console.log('检测异常（不判断解除）: '+e);if(state.missing&&Object.keys(state.missing).length){state.missing={};$persistentStore.write(JSON.stringify(state),KEY);}}finally{done();}});
 }
@@ -103,7 +120,10 @@ function checkAqi(done) {
 
 function run(){
  const argument = typeof $argument === 'string' ? $argument : '';
- if(argument==='test'){notify('🔵 低温蓝色预警 · 测试','上海气象预警','图标预览，非真实预警','低温');return $done();}
+ if (argument === 'test') {
+  notify('🔵 低温蓝色预警 · 测试', '上海气象预警', '图标预览，非真实预警', '低温', PAGE, '蓝色');
+  return $done();
+ }
  const options = new Map(argument.split('&').map(part => part.split('=', 2)));
  const enabled = name => !/^(?:0|false)$/i.test((options.get(name) || '').trim());
  const checks = [];
