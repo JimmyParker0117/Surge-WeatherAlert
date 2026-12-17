@@ -1,7 +1,11 @@
-// Shanghai Weather Alert v3.2
+// Shanghai Weather Alert v3.3
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
+const AQI_KEY = 'ShanghaiWeatherAlert.usAqi';
+// Shanghai city-center estimate from Open-Meteo and CAMS Global.
+const AQI_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=31.2304&longitude=121.4737&current=us_aqi&domains=cams_global&timeformat=unixtime';
+const AQI_THRESHOLD = 100;
 const areas=['宝山区','全市','上海市','上海全市','上海市全市'];
 
 // Twemoji graphics by Twitter, Inc. and other contributors (CC BY 4.0).
@@ -11,14 +15,14 @@ const warningIcons = new Map([
  ['低温', '❄'], ['寒潮', '❄'], ['霜冻', '❄'], ['暴雪', '🌨'],
  ['高温', '🌡'], ['暴雨', '🌧'], ['短时强降水', '🌧'],
  ['雷电', '⚡'], ['雷暴大风', '⛈'], ['大风', '💨'], ['台风', '🌀'],
- ['大雾', '🌫'], ['霾', '🌫'], ['沙尘暴', '🌫'],
+ ['大雾', '🌫'], ['霾', '🌫'], ['沙尘暴', '🌫'], ['空气质量', '🌫'],
  ['道路结冰', '🧊'], ['冰雹', '🧊'], ['干旱', '☀'],
 ]);
 
-function notify(title, subtitle, body, type) {
+function notify(title, subtitle, body, type, url = PAGE) {
  const icon = warningIcons.get(type) || '⚠';
  const filename = icon.codePointAt(0).toString(16) + '.png';
- $notification.post(title, subtitle, body, {url: PAGE, 'media-url': iconBase + filename});
+ $notification.post(title, subtitle, body, {url, 'media-url': iconBase + filename});
 }
 
 function parse(body){
@@ -48,9 +52,8 @@ function transition(state,current,now){
  }
  state.active=next;state.missing=missing;state.initialized=true;return events;
 }
-function run(){
- if(typeof $argument!=='undefined'&&$argument==='test'){notify('🔵 低温蓝色预警 · 测试','上海气象预警','图标预览，非真实预警','低温');return $done();}
- let state={};try{state=JSON.parse($persistentStore.read(KEY)||'{}');if(!state||typeof state!=='object')throw Error('存储异常');}catch(e){console.log('读取状态失败: '+e);return $done();}
+function checkWeather(done){
+ let state={};try{state=JSON.parse($persistentStore.read(KEY)||'{}');if(!state||typeof state!=='object')throw Error('存储异常');}catch(e){console.log('读取状态失败: '+e);return done();}
  $httpClient.get({url:URL+'?callback=alarm_callback&_='+Date.now(),headers:{Referer:'https://sh.weather.com.cn/','Accept':'*/*','Cache-Control':'no-cache'},timeout:20},(err,res,body)=>{try{
   if(err||!res||Number(res.status)!==200||!body)throw Error('请求失败 '+(err||(res&&res.status)||''));
   const d=parse(body);const events=transition(state,d.active,Date.now());
@@ -62,6 +65,47 @@ function run(){
    else if(e.kind==='change')notify((emoji[a.level]||'')+' '+title,a.area+' · '+e.b.level+' → '+a.level,a.content,a.type);
    else notify((emoji[a.level]||'')+' '+title,a.area,a.content,a.type);
   }
- }catch(e){console.log('检测异常（不判断解除）: '+e);if(state.missing&&Object.keys(state.missing).length){state.missing={};$persistentStore.write(JSON.stringify(state),KEY);}}finally{$done();}});
+ }catch(e){console.log('检测异常（不判断解除）: '+e);if(state.missing&&Object.keys(state.missing).length){state.missing={};$persistentStore.write(JSON.stringify(state),KEY);}}finally{done();}});
+}
+
+function checkAqi(done) {
+ $httpClient.get({url: AQI_URL, timeout: 20}, (error, response, body) => {
+  try {
+   if (error || !response || Number(response.status) !== 200 || !body) {
+    throw Error('空气质量接口请求失败');
+   }
+   const {current} = JSON.parse(body);
+   const {us_aqi: aqi, time} = current || {};
+   const age = Date.now() / 1000 - time;
+   if (!Number.isInteger(aqi) || aqi < 0 || !Number.isInteger(time) || age < -900 || age > 7200) {
+    throw Error('AQI 数值无效或数据时间超出范围');
+   }
+   console.log(`上海市中心美国 AQI：${aqi}（Open-Meteo / CAMS Global）`);
+   const previous = $persistentStore.read(AQI_KEY);
+   const above = aqi > AQI_THRESHOLD;
+   const next = above ? 'above' : 'below';
+   if (previous === next) return;
+   if (!$persistentStore.write(next, AQI_KEY)) throw Error('AQI 状态保存失败');
+   if (above) {
+    let category = '🟠 对敏感人群不健康';
+    if (aqi > 300) category = '🟤 危险';
+    else if (aqi > 200) category = '🟣 非常不健康';
+    else if (aqi > 150) category = '🔴 不健康';
+    notify(`上海美国 AQI ${aqi}`, category, '上海市中心估算 · Open-Meteo / CAMS Global', '空气质量', AQI_URL);
+   }
+  } catch (e) {
+   console.log('AQI 检测异常：' + e);
+  } finally {
+   done();
+  }
+ });
+}
+
+function run(){
+ if(typeof $argument!=='undefined'&&$argument==='test'){notify('🔵 低温蓝色预警 · 测试','上海气象预警','图标预览，非真实预警','低温');return $done();}
+ let pending = 2;
+ const done = () => { if (--pending === 0) $done(); };
+ checkWeather(done);
+ checkAqi(done);
 }
 if(typeof module!=='undefined'&&typeof $httpClient==='undefined')module.exports={parse,transition};else run();
