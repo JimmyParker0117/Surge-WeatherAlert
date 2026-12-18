@@ -1,4 +1,4 @@
-// Shanghai Weather Alert v3.5
+// Shanghai Weather Alert v3.6
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
@@ -33,7 +33,7 @@ function notify(title, subtitle, body, type, url = PAGE, level = '') {
  const hasSign = color.length === 1 && signLevels.get(type)?.includes(color);
  const icon = warningIcons.get(type) || '⚠';
  const media = hasSign
-  ? WEATHER_SIGNS_URL + encodeURIComponent(type + color) + '.png'
+  ? WEATHER_SIGNS_URL + encodeURIComponent(type + color) + '.png?v=3.6'
   : iconBase + icon.codePointAt(0).toString(16) + '.png';
  $notification.post(title, subtitle, body, {url, 'media-url': media});
 }
