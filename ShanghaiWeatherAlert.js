@@ -1,4 +1,4 @@
-// Shanghai Weather Alert v3.6
+// Shanghai Weather Alert v3.7
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
@@ -9,32 +9,27 @@ const AQI_THRESHOLD = 100;
 const WEATHER_SIGNS_URL = 'https://raw.githubusercontent.com/JimmyParker0117/Surge-WeatherAlert/main/weather-signs/';
 // These matching type and level combinations are available as PNGs in the repository.
 const signLevels = new Map([
- ['暴雪', '蓝黄橙红'], ['暴雨', '蓝黄橙红'], ['冰雹', '蓝黄橙红'], ['大风', '蓝黄橙红'],
- ['大雾', '蓝黄橙红'], ['道路结冰', '蓝黄橙红'], ['干旱', '蓝黄橙红'], ['高温', '蓝黄橙红'],
- ['寒潮', '蓝黄橙红'], ['雷电', '蓝黄橙红'], ['霾', '蓝黄橙红'], ['沙尘暴', '蓝黄橙红'],
- ['霜冻', '蓝黄橙'], ['台风', '白蓝黄橙红'], ['低温', '蓝黄橙红'], ['雷雨大风', '蓝黄橙红'],
- ['雷暴大风', '蓝黄橙红'], ['冰冻', '蓝黄橙红'], ['持续低温', '蓝黄'], ['强对流', '蓝黄橙红'],
+ ['严寒', '蓝黄橙'], ['低温冰冻', '蓝黄'], ['低温凝冻', '蓝黄橙红'], ['低温', '蓝黄橙红'],
+ ['低温雨雪冰冻', '黄橙'], ['冰冻', '蓝黄橙红'], ['冰雹', '蓝黄橙红'], ['台风', '白蓝黄橙红'],
+ ['大雪', '黄'], ['大雾', '蓝黄橙红'], ['大风', '蓝黄橙红'], ['寒冷', '蓝黄橙红'],
+ ['寒潮', '蓝黄橙红'], ['干旱', '蓝黄橙红'], ['强季风', '蓝黄橙红'], ['强对流', '蓝黄橙红'],
+ ['强降温', '蓝黄橙红'], ['强降雨', '蓝黄橙'], ['持续低温', '蓝黄'], ['暴雨', '蓝黄橙红'],
+ ['暴雪', '蓝黄橙红'], ['沙尘暴', '蓝黄橙红'], ['沙尘', '蓝黄橙红'], ['海上大雾', '黄橙红'],
+ ['海上大风', '蓝黄橙红'], ['海上雷电', '黄橙红'], ['海上雷雨大风', '蓝黄橙红'], ['海区大雾', '黄橙红'],
+ ['海区大风', '黄橙红'], ['灰霾', '黄'], ['电线积冰', '黄橙'], ['道路冰雪', '蓝黄橙红'],
+ ['道路结冰', '蓝黄橙红'], ['降温', '蓝黄橙红'], ['雨雪', '蓝'], ['雪灾', '黄橙红'],
+ ['雷暴大风', '蓝黄橙红'], ['雷暴', '黄橙'], ['雷电', '蓝黄橙红'], ['雷雨大风', '蓝黄橙红'],
+ ['雷雨强风', '黄橙红'], ['霜冻', '蓝黄橙'], ['霾', '蓝黄橙红'], ['高温', '蓝黄橙红'],
 ]);
 const areas=['宝山区','全市','上海市','上海全市','上海市全市'];
 
-// Twemoji graphics by Twitter, Inc. and other contributors (CC BY 4.0).
-// https://github.com/twitter/twemoji/tree/v14.0.2#license
-const iconBase = 'https://raw.githubusercontent.com/twitter/twemoji/v14.0.2/assets/72x72/';
-const warningIcons = new Map([
- ['低温', '❄'], ['寒潮', '❄'], ['霜冻', '❄'], ['暴雪', '🌨'],
- ['高温', '🌡'], ['暴雨', '🌧'], ['短时强降水', '🌧'],
- ['雷电', '⚡'], ['雷暴大风', '⛈'], ['大风', '💨'], ['台风', '🌀'],
- ['大雾', '🌫'], ['霾', '🌫'], ['沙尘暴', '🌫'], ['空气质量', '🌫'],
- ['道路结冰', '🧊'], ['冰雹', '🧊'], ['干旱', '☀'],
-]);
-
 function notify(title, subtitle, body, type, url = PAGE, level = '') {
- const color = level.replace(/色$/, '');
- const hasSign = color.length === 1 && signLevels.get(type)?.includes(color);
- const icon = warningIcons.get(type) || '⚠';
- const media = hasSign
-  ? WEATHER_SIGNS_URL + encodeURIComponent(type + color) + '.png?v=3.6'
-  : iconBase + icon.codePointAt(0).toString(16) + '.png';
+ const kind = type.trim().replace(/预警(?:信号)?$/, '');
+ const color = level.trim().replace(/色$/, '');
+ const hasSign = color.length === 1 && signLevels.get(kind)?.includes(color);
+ const fallback = kind === '空气质量' ? '空气质量' : '通用预警';
+ const name = hasSign ? kind + color : fallback;
+ const media = WEATHER_SIGNS_URL + encodeURIComponent(name) + '.png?v=3.7';
  $notification.post(title, subtitle, body, {url, 'media-url': media});
 }
 
