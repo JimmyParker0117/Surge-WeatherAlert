@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.6 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.6.1 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -396,41 +396,87 @@ function display(state,err,preview) {
   return new Widget(opt);
 }
 // Minimal activity-only alert row: avoid the extra wrappers used on Home Screen.
-function activityRows(m,limit,size,island,fullWidth) {
-  return Column({crossAxisAlignment:fullWidth?'stretch':'start',children:m.list.slice(0,limit).map(function(a,i){
-    var c=warningColor(a), extra=i===limit-1&&m.list.length>limit?' +'+(m.list.length-limit):'';
-    var name=a.type+a.level.replace('色',''), region=areaShort(a);
-    return fullWidth?hrow([weatherIcon(a.type,c,15,island),txt(title(a),size,c,true,1,island),Spacer(),txt(region+extra,10,MUTED,false,1,island)]):
-      hrow([weatherIcon(a.type,c,15,island),txt(region+' '+name+extra,size,c,true,1,island)]);
-  })});
-}
-function activityOptions(state,err,preview) {
+// ActivityKit measures the native encoded tree, not the JavaScript JSON size.
+// Keep the island independent from the rich home-screen layout; progressively
+// simplify only if the device reports its actual payload exceeds 4096 bytes.
+function activityOptions(state,err,preview,mode) {
+  mode=mode||0;
   var m=viewModel(state,err,preview,Date.now()), a=m.a;
-  var weather=m.primary==='weather'&&!!a,c=weather?weatherColor(m):m.cat?m.cat.color:MUTED;
-  var name=(preview?'测试 · ':'')+(weather?weatherLabel(m):'空气质量异常');
-  var icon=weather?a.type:'空气质量';
+  var weather=!!a,c=weather?warningColor(a):m.cat?m.cat.color:MUTED;
   var value=m.q===null?'—':String(m.q), qColor=m.cat?m.cat.color:MUTED;
-  var area=weather?a.area:'上海';
-  var summary=(weather&&m.list.length>1?'上海':area)+(weather?' · '+m.list.length+' 条预警':'')+(!m.weatherOK?' · 旧数据':'');
-  var aqi='AQI '+value+(m.cat?' '+m.cat.label:'');
-  var panel=col([weather&&m.list.length>1?activityRows(m,2,14,false,false):hrow([weatherIcon(icon,c,22),txt(name,17,c,true,1)]),
-    hrow([txt(summary,11,MUTED,false,1),Spacer(),txt(aqi,13,qColor,true,1)])]);
+  var rows=m.list.slice(0,3), sameArea=weather&&m.list.every(function(x){return x.area===a.area;});
+  var scope=preview?'测试':sameArea?areaShort(a):'上海';
+  var icon=weather?a.type:'空气质量';
   var compactSize=value.length<=2?24:value.length===3?19:15;
-  var expandedSize=value.length<=2?32:value.length===3?27:22;
-  var leading=weatherIcon(icon,c,22,true);
-  var trailing=txt(m.cat?value:weather?a.level:'AQI',m.cat?compactSize:13,m.cat?qColor:c,true,1,true);
-  // Use actual ActivityKit native regions instead of stacking everything in bottom.
-  // Leading and trailing flank the camera; bottom spans the full island width.
-  var left=col([txt(preview?'测试 · 上海':'上海',12,INK,true,1,true),txt(weather?m.list.length+'条预警':'空气质量异常',12,c,true,1,true)]);
-  var right=Column({crossAxisAlignment:'end',children:[
-    Text(m.cat&&m.cat.label.length<=4?'AQI · '+m.cat.label:'AQI',{font:Font.system(10,FontWeight.bold),color:uiColor(MUTED,true),textAlign:'trailing'}),
-    Text(value,{font:Font.system(expandedSize,FontWeight.bold),color:uiColor(qColor,true),textAlign:'trailing',maxLines:1})
-  ]});
-  var bottom=weather?activityRows(m,m.list.length>2?3:2,m.list.length>2?12:13,true,true):hrow([weatherIcon('空气质量',qColor,18,true),gap(4),txt(m.cat?m.cat.label:'AQI 未知',14,qColor,true,1,true),Spacer(),txt('IQAir',11,MUTED,false,1,true)]);
-  return {content:panel,island:{compactLeading:leading,compactTrailing:trailing,
-    minimal:weatherIcon(icon,c,18,true),
-    expanded:{leading:left,trailing:right,bottom:bottom}},
-    staleAfter:Duration.minutes(30)};
+  var bigSize=value.length<=2?30:value.length===3?25:20;
+  // Only include the region per alert if different regions are mixed.
+  function shortLabel(x) {return (sameArea?'':areaShort(x)+' ')+x.type+x.level.replace('色','');}
+  function labels(limit) {
+    var text=rows.slice(0,limit).map(shortLabel).join(' · ');
+    return text+(m.list.length>limit?' +'+(m.list.length-limit):'');
+  }
+  // One native symbol for the tiny island regions (no multi-symbol stack).
+  function oneIcon(type,color,size) {
+    var sym=symbolFor(type);if(Array.isArray(sym))sym=sym[0];
+    try{return Image.symbol(sym,{font:Font.system(size),color:Color.hex(color),renderingMode:'monochrome'});}
+    catch(e){return Image.symbol('exclamationmark.triangle',{font:Font.system(size),color:Color.hex(color)});}
+  }
+  function t(text,size,color,bold) {
+    return Text(String(text),{font:bold?Font.system(size,FontWeight.bold):Font.system(size),color:Color.hex(color),maxLines:1});
+  }
+  var info=weather?(sameArea?areaShort(a)+' ':'')+labels(3):'上海 空气质量异常';
+  if(preview)info='测试 '+info;
+  // Lock Screen: a single short text node; does not repeat the richly styled island.
+  var panel=Text(info+'\nAQI '+value,{font:Font.system(15),maxLines:3});
+  var island={
+    compactLeading:mode<3?oneIcon(icon,c,21):t(weather?'!':'AQI',13,c,true),
+    compactTrailing:t(m.cat?value:weather?a.level:'—',m.cat?compactSize:12,m.cat?qColor:c,true)
+  };
+  if(mode===0) {
+    // Native left/right regions: short region label and large AQI. Bottom:
+    // icons + concise warning names, no duplicate counts/labels or forecast.
+    var details=weather?rows.map(function(x,i){
+      var extra=i===rows.length-1&&m.list.length>rows.length?' +'+(m.list.length-rows.length):'';
+      return Row({crossAxisAlignment:'center',children:[oneIcon(x.type,warningColor(x),15),t(shortLabel(x)+extra,13,warningColor(x),true)]});
+    }):[t(m.cat?m.cat.label:'AQI 未知',13,qColor,true)];
+    island.minimal=oneIcon(icon,c,17);
+    island.expanded={leading:t(scope,12,INK,true),
+      trailing:Column({crossAxisAlignment:'end',children:[t('AQI',9,MUTED,false),t(value,bigSize,qColor,true)]}),
+      bottom:Column({crossAxisAlignment:'start',children:details})};
+  } else if(mode===1) {
+    // Less duplicate information and fewer native nodes; still show each
+    // visible warning in its own color when the full icon layout does not fit.
+    island.expanded={leading:t(scope,12,INK,true),trailing:t('AQI '+value,value.length<=2?23:19,qColor,true),
+      bottom:Column({crossAxisAlignment:'start',children:weather?rows.map(function(x,i){
+        return t(shortLabel(x)+(i===rows.length-1&&m.list.length>rows.length?' +'+(m.list.length-rows.length):''),13,warningColor(x),true);
+      }):[t(m.cat?m.cat.label:'AQI 未知',13,qColor,true)]})};
+  } else {
+    // Last resort: one line of warning names and the AQI. Never repeat
+    // the full home-screen hierarchy or a paragraph in a live activity.
+    island.expanded={leading:t(scope,11,INK,true),trailing:t('AQI '+value,value.length<=2?22:18,qColor,true),
+      bottom:Text(weather?labels(2):'空气质量异常',{font:Font.system(12),color:Color.hex(c),maxLines:2})};
+    if(mode===3)panel=Text(info+' · AQI '+value);
+  }
+  return {content:panel,island:island,staleAfter:Duration.minutes(30)};
+}
+function activitySizeError(e) {
+  return /(?:\b4096\b|\b4\s*kb\b|(?:payload|content).*(?:too large|exceed|size limit)|live activity.*\d+\s*bytes)/i.test(String(e));
+}
+// Try the compact default. Only retry the explicit encoding-size error.
+// Foreground/permission failures must not trigger repeated start attempts.
+function writeActivity(state,err,preview,name,id) {
+  for(var mode=0;mode<4;mode++) {
+    var options=activityOptions(state,err,preview,mode);
+    try {
+      if(id)LiveActivity.update(id,options);
+      else {options.title=name;var created=LiveActivity.start(options);if(!created){console.warn('灵动岛：启动未返回活动 ID');return false;}id=created;}
+      console.log('灵动岛：成功，布局级别='+mode+'，ID='+id);return true;
+    } catch(e) {
+      if(!activitySizeError(e)||mode===3){console.warn('灵动岛'+(id?'更新':'启动')+'失败：'+String(e));return false;}
+      console.warn('灵动岛原生数据超限，自动切换更精简的布局：'+String(e));
+    }
+  }
+  return false;
 }
 function syncActivity(state, err, preview) {
   var name=preview?TEST_TITLE:TITLE;
@@ -452,20 +498,9 @@ function syncActivity(state, err, preview) {
   }
   // On a failed fetch, do not start or renew the stale timer of old information.
   if(err) {console.warn('灵动岛：天气接口异常，保留已有活动，不刷新过期时间');return;}
-  var options=activityOptions(state,err,preview);
-  if(list.length) {
-    try {
-      LiveActivity.update(list[0].id,options);
-      console.log('灵动岛：已请求更新，ID='+list[0].id);
-      list.slice(1).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
-    } catch(e) {console.warn('灵动岛更新失败：'+String(e));}
-  } else {
-    options.title=name;
-    try {
-      var id=LiveActivity.start(options);
-      console.log('灵动岛：启动返回 ID='+String(id));
-      if(!id)console.warn('灵动岛：启动未返回活动 ID，请检查授权及运行环境');
-    } catch(e) {console.warn('灵动岛启动失败：'+String(e));}
+  var id=list.length?list[0].id:null;
+  if(writeActivity(state,err,preview,name,id)&&list.length) {
+    list.slice(1).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
   }
 }
 function run() {
@@ -509,4 +544,4 @@ function run() {
   Script.setWidget(display(state,err,false));
   Script.return({targetCount:alerts(state).length,weatherOK:!err,aqi:validAqi(state,now)?state.aqi:null});
 }
-if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions,syncActivity:syncActivity,chartTimeLabel:chartTimeLabel,warningColor:warningColor}; else run();
+if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions,syncActivity:syncActivity,activitySizeError:activitySizeError,writeActivity:writeActivity,chartTimeLabel:chartTimeLabel,warningColor:warningColor}; else run();
