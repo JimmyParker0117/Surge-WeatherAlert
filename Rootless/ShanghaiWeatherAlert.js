@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.6.2 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.6.3 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -402,9 +402,10 @@ function display(state,err,preview) {
 function activityOptions(state,err,preview,mode) {
   mode=mode||0;
   var m=viewModel(state,err,preview,Date.now()), a=m.a;
-  var weather=!!a,c=weather?warningColor(a):m.cat?m.cat.color:MUTED;
+  var weather=!!a, aqiRisk=m.abnormal,c=weather?warningColor(a):m.cat?m.cat.color:MUTED;
   var value=m.q===null?'—':String(m.q), qColor=m.cat?m.cat.color:MUTED;
   var icon=weather?a.type:'空气质量';
+  var compactWeather=m.list.length>1?m.list.length+'条':a?(a.type.length<=2?a.type+a.level.replace('色',''):a.level):'—';
   var compactSize=value.length<=2?24:value.length===3?19:15;
   var bigSize=value.length<=2?32:value.length===3?27:22;
   function oneIcon(type,color,size) {
@@ -426,14 +427,15 @@ function activityOptions(state,err,preview,mode) {
   // Never put a large number in the camera-flanking leading/trailing regions.
   // Tight width is intentional: native Rows fill their horizontal proposal.
   function paired(island,icons,level) {
+    // Collapsed and Lock Screen surfaces are exception-only. Expanded
+    // island may additionally show a confirmed normal AQI beside weather.
+    var showAqi=aqiRisk||(island&&weather&&!!m.cat);
     var limit=Math.min(island?3:2,m.list.length);
     if(level>=2)limit=Math.min(2,limit);
-    var leftNodes=[];
+    var left=null,right=null;
     if(weather) {
-      var selected=m.list.slice(0,limit);
+      var selected=m.list.slice(0,limit), leftNodes=[];
       if(level===3) {
-        // Mixed colors cannot be represented in one text node; keep neutral
-        // in the emergency fallback and preserve the written warning levels.
         leftNodes=[t(selected.map(function(x,i){return alertLabel(x,i,limit);}).join('\n'),12,INK,true,'leading',2)];
       } else {
         leftNodes=selected.map(function(x,i){
@@ -441,22 +443,23 @@ function activityOptions(state,err,preview,mode) {
           return icons?Row({crossAxisAlignment:'center',children:[oneIcon(x.type,color,15),t(name,13,color,true)]}):t(name,13,color,true);
         });
       }
-    } else {
-      leftNodes=[t(preview?'测试 · 上海':'上海',12,MUTED,false),t(m.cat?m.cat.label:'AQI 未知',13,qColor,true)];
+      left=leftNodes.length===1?leftNodes[0]:Column({crossAxisAlignment:'start',children:leftNodes});
     }
-    var left=leftNodes.length===1?leftNodes[0]:Column({crossAxisAlignment:'start',children:leftNodes});
-    var right=level===3?t('AQI\n'+value,value.length<=2?21:18,qColor,true,'center',2):
-      Column({crossAxisAlignment:'center',children:[t('AQI',10,MUTED,false,'center'),t(value,bigSize,qColor,true,'center')]});
-    // Transparent width constraints, no decorative boxes. Both columns
-    // are vertically centered and the complete pair is horizontally centered.
-    return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
-      Container({width:island?130:155,child:left}),
-      right
-    ]});
+    if(showAqi) {
+      right=level===3?t('AQI\n'+value,value.length<=2?21:18,qColor,true,'center',2):
+        Column({crossAxisAlignment:'center',children:[t('AQI',10,MUTED,false,'center'),t(value,bigSize,qColor,true,'center')]});
+    }
+    // Weather-only: centered warning column. AQI-only: centered AQI.
+    // Dual: use the established centered two-column layout.
+    var children=[];
+    if(left)children.push(Container({width:right?(island?130:155):(island?145:165),child:left}));
+    if(right)children.push(right);
+    if(!children.length)children.push(t('暂无异常',12,MUTED,false,'center'));
+    return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:children});
   }
   var island={
-    compactLeading:mode<3?oneIcon(icon,c,21):t(weather?'!':'AQI',13,c,true),
-    compactTrailing:t(m.cat?value:weather?a.level:'—',m.cat?compactSize:12,m.cat?qColor:c,false),
+    compactLeading:weather?(mode<3?oneIcon(icon,c,21):t('!',13,c,true)):t('AQI',13,qColor,false),
+    compactTrailing:aqiRisk?t(value,compactSize,qColor,false):t(compactWeather,12,c,false),
     expanded:{bottom:paired(true,mode<2,mode)}
   };
   // Do not duplicate a minimal symbol: the system can use its default minimal presentation.
