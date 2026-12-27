@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.4 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.4.1 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -378,44 +378,56 @@ function display(state,err,preview) {
 function activityOptions(state,err,preview) {
   var m=viewModel(state,err,preview,Date.now()), a=m.a;
   var weather=m.primary==='weather'&&!!a,c=weather?weatherColor(m):m.cat?m.cat.color:MUTED;
-  var name=weather?weatherLabel(m):'空气质量异常';
-  var small=weather?a.type.slice(0,3):'AQI';
+  var name=(preview?'测试 · ':'')+(weather?weatherLabel(m):'空气质量异常');
   var icon=weather?a.type:'空气质量';
-  var value=m.q===null?'—':String(m.q);
-  var detail=weather?subtitle(m):'上海 · 美国 AQI';
-  // Both kinds of risk stay visible when simultaneous; no alert sound for periodic updates.
-  var panel=Column({children:[hrow([weatherIcon(icon,c,25),gap(6),txt((preview?'测试 · ':'')+name,17,c,true,1),Spacer(),txt(value,28,m.cat?m.cat.color:MUTED,true,1)]),
-    hrow([txt(detail,12,null,false,1),Spacer(),txt(m.cat?m.cat.label:'AQI 未知',11,m.cat?m.cat.color:MUTED,true,1)]),
-    txt(weather?a.content.slice(0,75):'美国 AQI 超过 100 · IQAir 数据',12,null,false,2),txt(m.status,10,MUTED,false,1)]});
-  var leading=weatherIcon(icon,c,21,true);
-  var trailing=weather&&m.abnormal?txt(value,14,m.cat.color,true,1,true):weather?txt(small,12,c,true,1,true):txt(value,15,c,true,1,true);
-  return {content:panel,island:{compactLeading:leading,compactTrailing:trailing,minimal:weatherIcon(icon,c,18,true),
-    expanded:{bottom:Column({children:[hrow([weatherIcon(icon,c,21,true),gap(5),txt((preview?'测试 · ':'')+name,15,c,true,1,true),Spacer(),txt('AQI '+value,17,m.cat?m.cat.color:MUTED,true,1,true)]),
-      txt(detail+' · '+(m.cat?m.cat.label:'AQI 未知')+' · '+m.status,10,MUTED,false,1,true)]})}},staleAfter:Duration.minutes(30)};
+  var value=m.q===null?'—':String(m.q), qColor=m.cat?m.cat.color:MUTED;
+  var area=weather?a.area:'上海';
+  var summary=area+' · '+(weather?m.list.length+' 条预警 · ':'')+'AQI '+value+(m.cat?' '+m.cat.label:'');
+  if(!m.weatherOK) summary+=' · 旧数据';
+  // ActivityKit limits the combined payload. Keep the live activity much smaller
+  // than the Home Screen widget: no chart, paragraph or repeated decorated rows.
+  var panel=col([hrow([weatherIcon(icon,c,22),txt(name,17,c,true,1)]),Text(summary)]);
+  var leading=weatherIcon(icon,c,19,true);
+  var trailing=txt(m.cat?value:weather?a.level:'AQI',14,m.cat?qColor:c,true,1,true);
+  return {content:panel,island:{compactLeading:leading,compactTrailing:trailing,
+    minimal:weatherIcon(icon,c,16,true),
+    expanded:{bottom:col([txt(name,16,c,true,1,true),txt(summary,12,MUTED,false,1,true)])}},
+    staleAfter:Duration.minutes(30)};
 }
 function syncActivity(state, err, preview) {
   var name=preview?TEST_TITLE:TITLE;
-  if(!LiveActivity.isAvailable || !LiveActivity.isAuthorized) {console.warn('设备不支持或未授权实时活动');return;}
-  var list=LiveActivity.all().filter(function(x){return x.title===name&&(x.state==='active'||x.state==='stale');});
+  if(typeof LiveActivity==='undefined'){console.warn('灵动岛：此脚本环境未提供 LiveActivity');return;}
+  console.log('灵动岛：设备支持='+LiveActivity.isAvailable+'，授权='+LiveActivity.isAuthorized+'，status='+LiveActivity.status);
+  if(!LiveActivity.isAvailable || !LiveActivity.isAuthorized) {console.warn('灵动岛：设备不支持或未授权实时活动');return;}
+  var all=LiveActivity.all();
+  var list=all.filter(function(x){return x.title===name&&(x.state==='active'||x.state==='stale');});
+  console.log('灵动岛：已有活动 '+list.length+' 条');
   if(!preview) {
-    LiveActivity.all().filter(function(x){return x.title===TEST_TITLE&&(x.state==='active'||x.state==='stale');}).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
+    all.filter(function(x){return x.title===TEST_TITLE&&(x.state==='active'||x.state==='stale');}).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
   }
   var m=viewModel(state,err,preview,Date.now());
+  console.log('灵动岛：目标预警 '+m.list.length+' 条；AQI '+(m.q===null?'未知':m.q)+'；天气接口 '+(err?'异常':'正常'));
   if(!m.a && !m.abnormal) {
-    // Unknown AQI/weather is not proof that a risk ended. Let the old card go stale instead.
     if(m.weatherOK && (!SHOW_AQI||m.cat))list.forEach(function(x){LiveActivity.end(x.id,{content:Text('暂无目标地区有效预警 · AQI 未超阈值'),dismissAfter:Duration.seconds(0)});});
+    console.log('灵动岛：未发现有效预警，AQI 未确认超阈值，不启动新活动');
     return;
   }
-  var options=activityOptions(state,err,preview);
   // On a failed fetch, do not start or renew the stale timer of old information.
-  if(err) {console.warn('保留已有活动，不刷新过期时间');return;}
+  if(err) {console.warn('灵动岛：天气接口异常，保留已有活动，不刷新过期时间');return;}
+  var options=activityOptions(state,err,preview);
   if(list.length) {
-    LiveActivity.update(list[0].id,options);
-    list.slice(1).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
+    try {
+      LiveActivity.update(list[0].id,options);
+      console.log('灵动岛：已请求更新，ID='+list[0].id);
+      list.slice(1).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
+    } catch(e) {console.warn('灵动岛更新失败：'+String(e));}
   } else {
     options.title=name;
-    try {LiveActivity.start(options);}
-    catch(e) {console.warn('首次启动灵动岛需在 Rootless 前台运行: '+e);}
+    try {
+      var id=LiveActivity.start(options);
+      console.log('灵动岛：启动返回 ID='+String(id));
+      if(!id)console.warn('灵动岛：启动未返回活动 ID，请检查授权及运行环境');
+    } catch(e) {console.warn('灵动岛启动失败：'+String(e));}
   }
 }
 function run() {
@@ -459,4 +471,4 @@ function run() {
   Script.setWidget(display(state,err,false));
   Script.return({targetCount:alerts(state).length,weatherOK:!err,aqi:validAqi(state,now)?state.aqi:null});
 }
-if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions}; else run();
+if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions,syncActivity:syncActivity}; else run();
