@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.3.1 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.4 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -83,9 +83,9 @@ function symbolFor(type) {
   var kind=String(type||'').trim().replace(/预警(?:信号)?$/, '');
   return Object.prototype.hasOwnProperty.call(WEATHER_SYMBOLS,kind)?WEATHER_SYMBOLS[kind]:'exclamationmark.triangle';
 }
-function weatherIcon(type, color, size) {
+function weatherIcon(type, color, size, island) {
   var spec=symbolFor(type);
-  function image(name, n) { return Image.symbol(name,{font:Font.system(n),color:Color.hex(color),renderingMode:'monochrome'}); }
+  function image(name, n) { return Image.symbol(name,{font:Font.system(n),color:uiColor(color,island),renderingMode:'monochrome'}); }
   if(Array.isArray(spec)) return Row({children:[image(spec[0],size*0.64),image(spec[1],size*0.57)]});
   try {return image(spec,size);}catch(e){return image('exclamationmark.triangle',size);}
 }
@@ -216,14 +216,31 @@ function messageEvents(events) {
     else send((ICONS[a.level] || '⚠️')+' '+t,e.kind==='change'?a.area+' · '+e.b.level+' → '+a.level:a.area,a.content);
   });
 }
-function txt(s,size,color,bold,maxLines) {
+function txt(s,size,color,bold,maxLines,island) {
   var opts={font:bold?Font.system(size,FontWeight.bold):Font.system(size)};
-  if(color) opts.color=Color.hex(color);
+  if(color) opts.color=uiColor(color,island);
   if(maxLines) opts.maxLines=maxLines;
   return Text(String(s),opts);
 }
-// Palette uses the US AQI category hues, adjusted for contrast on dark cards.
-var INK='#F8FAFC', MUTED='#A9B8C8', CARD='#1B2532', BG='#101720';
+// Theme-aware colors: light palette provides contrast on white; dark palette preserves vivid hues.
+// Dynamic Island always uses the bright palette on its black surface.
+var INK='#F8FAFC', MUTED='#A9B8C8', BG='#101720';
+var LIGHT_COLORS={
+  '#F8FAFC':'#142033','#A9B8C8':'#536377','#101720':'#FFFFFF',
+  '#48D597':'#167647','#F9D65C':'#886000','#FF9C54':'#B64B06',
+  '#FF6874':'#BF2638','#C398FF':'#7541B7','#C65B73':'#962D49',
+  '#D1D5DB':'#667085','#60A5FA':'#1768BB','#FACC15':'#886000',
+  '#FB923C':'#B64B06','#F87171':'#BF2638','#596573':'#D9E0E8'
+};
+var LIGHT_BARS={'#48D597':'#36AE76','#F9D65C':'#DDAE24','#FF9C54':'#F08333','#FF6874':'#E95360','#C398FF':'#9F70D9','#C65B73':'#AE4763'};
+function uiColor(dark,island) {
+  if(island)return Color.hex(dark);
+  var light=LIGHT_COLORS[dark]||dark;
+  return Color.dynamic(light,dark);
+}
+function barColor(dark) {
+  return Color.dynamic(LIGHT_BARS[dark]||dark,dark);
+}
 function aqiCategory(q) {
   if(!Number.isInteger(q)||q<0)return null;
   if(q<=50)return {label:'良好',color:'#48D597',rank:0};
@@ -254,10 +271,9 @@ function space(h){return SizedBox({height:h});}
 function gap(w){return SizedBox({width:w});}
 function col(children){return Column({crossAxisAlignment:'start',children:children});}
 function hrow(children){return Row({crossAxisAlignment:'center',children:children});}
-function box(child,width,pad,height) {
-  var opt={backgroundColor:Color.hex(CARD),cornerRadius:12,padding:EdgeInsets.all(pad||10),child:child};
-  if(width)opt.width=width;if(height)opt.height=height;
-  return Container(opt);
+// Only a layout width, never a visible nested card or border.
+function flat(child,width) {
+  return Container({width:width,child:child});
 }
 function weatherLabel(m) {
   return m.a?title(m.a):m.weatherOK?'暂无气象预警':'预警状态未知';
@@ -268,7 +284,7 @@ function subtitle(m) {
 }
 function weatherHeader(m,size,iconSize) {
   var color=weatherColor(m);
-  var i=m.a?weatherIcon(m.a.type,color,iconSize):Image.symbol(m.weatherOK?'checkmark.shield':'exclamationmark.triangle',{font:Font.system(iconSize),color:Color.hex(color)});
+  var i=m.a?weatherIcon(m.a.type,color,iconSize):Image.symbol(m.weatherOK?'checkmark.shield':'exclamationmark.triangle',{font:Font.system(iconSize),color:uiColor(color)});
   return hrow([i,gap(6),txt(weatherLabel(m),size,color,true,m.a?2:1)]);
 }
 function aqiHero(m,numSize,compact) {
@@ -290,7 +306,7 @@ function forecastChart(m,hours,width,plotH,compact) {
     var x=p[i], cat=x?aqiCategory(x.value):null;
     var bh=cat?Math.max(2,Math.round(plotH*x.value/scale)):0;
     if(i)bars.push(gap(spacing));
-    bars.push(Container({width:barW,height:plotH,child:cat?col([space(plotH-bh),Container({width:barW,height:bh,cornerRadius:Math.min(3,barW/2),backgroundColor:Color.hex(cat.color),child:SizedBox({width:1,height:1})})]):SizedBox({width:barW,height:plotH})}));
+    bars.push(Container({width:barW,height:plotH,child:cat?col([space(plotH-bh),Container({width:barW,height:bh,cornerRadius:Math.min(3,barW/2),backgroundColor:barColor(cat.color),child:SizedBox({width:1,height:1})})]):SizedBox({width:barW,height:plotH})}));
   }
   var labels=[0,Math.floor((hours-1)/2),hours-1].map(function(i){
     var t=p[0].time+i*3600;
@@ -313,24 +329,24 @@ function smallCard(m,dim) {
   return col([h,space(2),m.primary==='weather'?warn:aq,m.primary==='weather'?aq:warn,Spacer(),forecastChart(m,6,dim.width-2*pad,tight?23:28,true)]);
 }
 function mediumCard(m,dim) {
-  var half=Math.floor((dim.width-32)/2), small=dim.height<155;
-  var wp=box(col([weatherHeader(m,small?13:15,18),txt(subtitle(m),10,MUTED,false,1)]),half,6);
-  var ap=box(compactAqi(m,small?28:34),half,6);
+  var half=Math.floor((dim.width-36)/2), small=dim.height<155;
+  var wp=flat(col([weatherHeader(m,small?14:16,20),space(2),txt(subtitle(m),11,MUTED,false,1)]),half);
+  var ap=flat(compactAqi(m,small?32:38),half);
   return col([hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',12,INK,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(3),
-    hrow(m.primary==='weather'?[wp,gap(8),ap]:[ap,gap(8),wp]),Spacer(),forecastChart(m,12,dim.width-24,small?27:34,true)]);
+    hrow(m.primary==='weather'?[wp,gap(12),ap]:[ap,gap(12),wp]),Spacer(),forecastChart(m,12,dim.width-24,small?29:36,true)]);
 }
 function largeCard(m,dim,extra) {
-  var short=dim.height<320,wide=!!extra, half=Math.floor((dim.width-32)/2);
-  var wp=box(col([weatherHeader(m,wide?23:17,wide?28:22),space(2),txt(subtitle(m),11,MUTED,false,1),space(4),
-    m.a?txt(m.a.content,12,INK,false,short?2:3):txt(m.status,12,MUTED,false,1)]),half,9);
-  var ap=box(aqiHero(m,wide?64:52,false),half,9);
+  var short=dim.height<320,wide=!!extra, half=Math.floor((dim.width-36)/2);
+  var wp=flat(col([weatherHeader(m,wide?23:19,wide?28:24),space(3),txt(subtitle(m),12,MUTED,false,1),space(5),
+    m.a?txt(m.a.content,13,INK,false,short?2:3):txt(m.status,12,MUTED,false,1)]),half);
+  var ap=flat(aqiHero(m,wide?68:56,false),half);
   var children=[hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',16,INK,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(7),
-    hrow(m.primary==='weather'?[wp,gap(8),ap]:[ap,gap(8),wp])];
+    Row({crossAxisAlignment:'start',children:m.primary==='weather'?[wp,gap(12),ap]:[ap,gap(12),wp]})];
   if(m.list.length>1) {
     children.push(space(5),txt('其他 '+(m.list.length-1)+' 条有效预警',11,MUTED,true,1));
     children.push(hrow([weatherIcon(m.list[1].type,COLORS[m.list[1].level]||'#F9D65C',14),gap(4),txt(title(m.list[1]),12,COLORS[m.list[1].level]||'#F9D65C',true,1),Spacer(),txt(m.list[1].area,10,MUTED,false,1)]));
   }
-  children.push(Spacer(),forecastChart(m,wide?48:24,dim.width-24,short?53:78,false),space(4),txt(m.aqTime+' · IQAir · 预测非实测',10,MUTED,false,1));
+  children.push(Spacer(),forecastChart(m,wide?48:24,dim.width-24,short?60:88,false),space(4),txt(m.aqTime+' · IQAir · 预测非实测',10,MUTED,false,1));
   return col(children);
 }
 function accessory(m,family) {
@@ -339,8 +355,8 @@ function accessory(m,family) {
   if(family==='accessoryInline')return Text(m.preview?'测试 · '+(weather?weatherLabel(m):'AQI '+(m.q===null?'—':m.q)):
     weather?weatherLabel(m)+(m.q!==null?' · AQI '+m.q:''):'AQI '+(m.q===null?'—':m.q)+' · '+(m.cat?m.cat.label:'未知'));
   if(family==='accessoryCircular'){
-    if(weather)return Column({crossAxisAlignment:'center',children:[m.a?weatherIcon(m.a.type,weatherColor(m),21):Image.symbol('exclamationmark.triangle',{font:Font.system(19),color:Color.hex(weatherColor(m))}),txt(m.preview?'测试':m.a?m.a.level:'未知',10,weatherColor(m),true,1)]});
-    if(m.cat)return Gauge({value:Math.min(m.q,500),min:0,max:500,size:51,strokeWidth:3,trackColor:Color.hex('#596573'),progressColor:Color.hex(c),child:Column({crossAxisAlignment:'center',children:[txt(m.q,18,c,true,1),txt(m.preview?'测试':'AQI',8,null,true,1)]})});
+    if(weather)return Column({crossAxisAlignment:'center',children:[m.a?weatherIcon(m.a.type,weatherColor(m),21):Image.symbol('exclamationmark.triangle',{font:Font.system(19),color:uiColor(weatherColor(m))}),txt(m.preview?'测试':m.a?m.a.level:'未知',10,weatherColor(m),true,1)]});
+    if(m.cat)return Gauge({value:Math.min(m.q,500),min:0,max:500,size:51,strokeWidth:3,trackColor:uiColor('#596573'),progressColor:uiColor(c),child:Column({crossAxisAlignment:'center',children:[txt(m.q,18,c,true,1),txt(m.preview?'测试':'AQI',8,null,true,1)]})});
     return txt('AQI —',13,null,true,1);
   }
   return col([m.preview?txt('测试 · 非真实',10,null,true,1):txt('上海 · 宝山',10,null,true,1),
@@ -355,7 +371,7 @@ function display(state,err,preview) {
   var opt={refreshInterval:Duration.minutes(10)};
   if(family.indexOf('accessory')===0){opt.child=accessory(m,family);return new Widget(opt);}
   opt.padding=EdgeInsets.all(family==='small'? (dim.width<155||dim.height<150?10:12):12);
-  opt.backgroundColor=Color.hex(BG);
+  opt.backgroundColor=uiColor(BG);
   opt.child=family==='small'?smallCard(m,dim):family==='medium'?mediumCard(m,dim):largeCard(m,dim,family==='extraLarge');
   return new Widget(opt);
 }
@@ -370,12 +386,12 @@ function activityOptions(state,err,preview) {
   // Both kinds of risk stay visible when simultaneous; no alert sound for periodic updates.
   var panel=Column({children:[hrow([weatherIcon(icon,c,25),gap(6),txt((preview?'测试 · ':'')+name,17,c,true,1),Spacer(),txt(value,28,m.cat?m.cat.color:MUTED,true,1)]),
     hrow([txt(detail,12,null,false,1),Spacer(),txt(m.cat?m.cat.label:'AQI 未知',11,m.cat?m.cat.color:MUTED,true,1)]),
-    txt(weather?a.content.slice(0,75):'美国 AQI 超过 100 · IQAir 数据',12,null,false,2),txt(m.status,10,'#9CA3AF',false,1)]});
-  var leading=weatherIcon(icon,c,21);
-  var trailing=weather&&m.abnormal?txt(value,14,m.cat.color,true,1):weather?txt(small,12,c,true,1):txt(value,15,c,true,1);
-  return {content:panel,island:{compactLeading:leading,compactTrailing:trailing,minimal:weatherIcon(icon,c,18),
-    expanded:{bottom:Column({children:[hrow([weatherIcon(icon,c,21),gap(5),txt((preview?'测试 · ':'')+name,15,c,true,1),Spacer(),txt('AQI '+value,17,m.cat?m.cat.color:MUTED,true,1)]),
-      txt(detail+' · '+(m.cat?m.cat.label:'AQI 未知')+' · '+m.status,10,null,false,1)]})}},staleAfter:Duration.minutes(30)};
+    txt(weather?a.content.slice(0,75):'美国 AQI 超过 100 · IQAir 数据',12,null,false,2),txt(m.status,10,MUTED,false,1)]});
+  var leading=weatherIcon(icon,c,21,true);
+  var trailing=weather&&m.abnormal?txt(value,14,m.cat.color,true,1,true):weather?txt(small,12,c,true,1,true):txt(value,15,c,true,1,true);
+  return {content:panel,island:{compactLeading:leading,compactTrailing:trailing,minimal:weatherIcon(icon,c,18,true),
+    expanded:{bottom:Column({children:[hrow([weatherIcon(icon,c,21,true),gap(5),txt((preview?'测试 · ':'')+name,15,c,true,1,true),Spacer(),txt('AQI '+value,17,m.cat?m.cat.color:MUTED,true,1,true)]),
+      txt(detail+' · '+(m.cat?m.cat.label:'AQI 未知')+' · '+m.status,10,MUTED,false,1,true)]})}},staleAfter:Duration.minutes(30)};
 }
 function syncActivity(state, err, preview) {
   var name=preview?TEST_TITLE:TITLE;
@@ -443,4 +459,4 @@ function run() {
   Script.setWidget(display(state,err,false));
   Script.return({targetCount:alerts(state).length,weatherOK:!err,aqi:validAqi(state,now)?state.aqi:null});
 }
-if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display}; else run();
+if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions}; else run();
