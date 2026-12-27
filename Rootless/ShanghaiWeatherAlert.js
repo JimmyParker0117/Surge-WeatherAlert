@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.2 (based on Surge v3.7)
+// Shanghai Weather Alert — Rootless v1.3 (based on Surge v3.7)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -9,7 +9,7 @@ var PREVIEW_WEATHER = true;      // false tests AQI-only and no-warning layouts
 var LOCAL_NOTIFICATIONS = false;  // true only if you want Rootless to send notifications itself
 var SHOW_AQI = true;
 var URL = 'https://d1.weather.com.cn/shweather/alarm.json';
-var AQI_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=31.2304&longitude=121.4737&current=us_aqi&domains=cams_global&timeformat=unixtime';
+var AQI_URL = 'https://www.iqair.cn/cn/air-quality/china/shanghai/shanghai';
 var KEY = 'sh-weather-rootless-v1';
 var TITLE = '上海气象预警';
 var TEST_TITLE = '上海气象预警 · 测试';
@@ -138,16 +138,68 @@ function timeLabel(t) {
   var d = new Date(t + 8*3600000);
   return String(d.getUTCHours()).padStart(2,'0') + ':' + String(d.getUTCMinutes()).padStart(2,'0');
 }
-function request(url, headers) {
-  var r = Http.get(url,{headers:headers || {},timeout:3});
+function request(url, headers, timeout) {
+  var r = Http.get(url,{headers:headers || {},timeout:timeout||3});
   if (!r || !r.ok || r.stale || !r.text) throw Error('接口请求失败或缓存过期');
   return r.text;
 }
+function parseForecast(hourly,now) {
+  var start=Math.floor(now/3600000)*3600+3600, values={};
+  if(!hourly||!Array.isArray(hourly.time)||!Array.isArray(hourly.us_aqi))return [];
+  hourly.time.forEach(function(t,i){
+    var v=hourly.us_aqi[i];
+    if(Number.isInteger(t)&&t>=start&&t<start+48*3600&&t%3600===0&&Number.isFinite(v)&&v>=0)values[t]=Math.round(v);
+  });
+  return Array.from({length:48},function(_,i){var t=start+i*3600;return {time:t,value:Object.prototype.hasOwnProperty.call(values,t)?values[t]:null};});
+}
+function forecastPoints(state,now) {
+  if(!SHOW_AQI||state.forecastError||!Array.isArray(state.forecast)||!Number.isFinite(state.forecastFetched)||now-state.forecastFetched<0||now-state.forecastFetched>7200000)return [];
+  return state.forecast.filter(function(p){return p&&Number.isInteger(p.time)&&p.time>now/1000;});
+}
+// IQAir public Shanghai page: read only the visible US AQI and hourly table.
+// No undocumented endpoint, API key, browser session or external service needed.
+function htmlText(s) {
+  return String(s||'').replace(/<!--[\s\S]*?-->/g,'').replace(/<[^>]*>/g,'').replace(/&nbsp;|&#160;/gi,' ').replace(/&amp;/g,'&').trim();
+}
+function parseIQAir(html,now) {
+  var headings=String(html).match(/<h2\b[^>]*>[\s\S]*?<\/h2>/gi)||[];
+  var stamp=null;
+  headings.some(function(h){
+    var t=htmlText(h);
+    if(!/上海市.*空气质量.*当地时间/.test(t))return false;
+    var m=t.match(/(\d{1,2}):(\d{2})\s*[,，]?\s*(\d{1,2})月\s*(\d{1,2})日/);
+    if(m){stamp=m;return true;}return false;
+  });
+  if(!stamp)throw Error('IQAir 上海数据时间无法识别');
+  var hh=+stamp[1],mm=+stamp[2],mon=+stamp[3],day=+stamp[4];
+  if(hh>23||mm!==0||mon<1||mon>12||day<1||day>31)throw Error('IQAir 数据时间无效');
+  var year=new Date(now+8*3600000).getUTCFullYear();
+  var candidates=[year-1,year,year+1].map(function(y){
+    var local=Date.UTC(y,mon-1,day,hh,mm);
+    return new Date(local).getUTCDate()===day?local-8*3600000:NaN;
+  }).filter(Number.isFinite).sort(function(a,b){return Math.abs(a-now)-Math.abs(b-now);});
+  var observed=candidates[0]/1000,age=now/1000-observed;
+  if(!Number.isInteger(observed)||age< -900||age>7200)throw Error('IQAir 数据过期');
+  var section=String(html).match(/<h2\b[^>]*>(?:(?!<\/h2>)[\s\S])*?每小时预报(?:(?!<\/h2>)[\s\S])*?<\/h2>[\s\S]*?<table\b[^>]*>([\s\S]*?)<\/table>/i);
+  if(!section||!/美国\s*AQI/i.test(html.slice(0,section.index)))throw Error('IQAir 美国 AQI 小时表未找到');
+  var cells=section[1].match(/<td\b[^>]*>[\s\S]*?<\/td>/gi)||[];
+  var ticks=[],values=[],current=null;
+  cells.forEach(function(cell,i){
+    var label=cell.match(/<p\b[^>]*class=["'][^"']*\bmax-w-12\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+    var q=cell.match(/<div\b[^>]*class=["'][^"']*\baqi-bg-[a-z-]+\b[^"']*["'][^>]*>\s*<p\b[^>]*>([\s\S]*?)<\/p>/i);
+    var text=htmlText(label&&label[1]), val=htmlText(q&&q[1]);
+    var v=/^\d{1,4}$/.test(val)?Number(val):null;
+    if(i===0&&text==='现在'){current=v;return;}
+    var t=observed+i*3600;
+    // The published table has one cell per hour, including its "now" cell.
+    // Verify each time label before assigning the value; a changed layout cannot silently shift it.
+    if(i>0&&text===timeLabel(t*1000)){ticks.push(t);values.push(v);}
+  });
+  if(!cells.length||!cells[0].includes('现在'))throw Error('IQAir 当前小时缺失');
+  return {value:current,time:observed,forecast:parseForecast({time:ticks,us_aqi:values},now)};
+}
 function readAQI(now) {
-  var d = JSON.parse(request(AQI_URL)).current || {};
-  var age = now / 1000 - d.time;
-  if (!Number.isInteger(d.us_aqi) || d.us_aqi < 0 || !Number.isInteger(d.time) || age < -900 || age > 7200) throw Error('AQI 数据无效或过期');
-  return {value:d.us_aqi,time:d.time};
+  return parseIQAir(request(AQI_URL,{Accept:'text/html','Accept-Language':'zh-CN,zh;q=0.9'},8),now);
 }
 function send(titleText,subtitle,body) {
   if (!LOCAL_NOTIFICATIONS) return;
@@ -189,7 +241,7 @@ function viewModel(state,err,preview,now) {
   var abnormal=!!cat&&q>100;
   var weatherOK=!err&&Number.isFinite(state.lastOK)&&now-state.lastOK<=30*60000;
   var pending=Object.keys(state.missing||{}).length>0;
-  return {list:list,a:a,q:q,cat:cat,abnormal:abnormal,weatherOK:weatherOK,pending:pending,preview:preview,
+  return {list:list,a:a,q:q,cat:cat,abnormal:abnormal,weatherOK:weatherOK,pending:pending,preview:preview,forecast:forecastPoints(state,now),
     // Weather warning first; abnormal AQI first if no weather warning. If both normal, feature AQI.
     primary:a?'weather':abnormal?'aqi':!weatherOK?'weather':'aqi',
     status:preview?'模拟 · 非真实':!weatherOK?'预警检测异常':pending?'结束待确认':'天气 '+timeLabel(state.lastOK),
@@ -218,47 +270,64 @@ function weatherHeader(m,size,iconSize) {
 }
 function aqiHero(m,numSize,compact) {
   var c=m.cat?m.cat.color:MUTED;
-  var label=txt('美国 AQI · 上海市中心',compact?10:12,MUTED,true,1);
+  var label=txt('上海 · 美国 AQI',compact?10:12,MUTED,true,1);
   return col([label,txt(m.q===null?'—':m.q,numSize,c,true,1),
     txt(m.cat?m.cat.label:'暂无有效数据',compact?11:14,c,true,1)]);
 }
-function smallCard(m,dim) {
-  var tight=dim.width<155||dim.height<150;
-  var h=txt(m.preview?'测试预览':'上海 · 宝山',11,MUTED,true,1);
-  if(m.primary==='weather') {
-    return col([h,space(5),weatherHeader(m,tight?15:17,tight?19:22),
-      txt(subtitle(m),10,MUTED,false,1),Spacer(),
-      hrow([txt('美国 AQI',10,MUTED,true,1),Spacer(),txt(m.q===null?'—':m.q,tight?25:30,m.cat?m.cat.color:MUTED,true,1)]),
-      txt(m.cat?m.cat.label:'AQI 暂无有效数据',10,m.cat?m.cat.color:MUTED,false,1),
-      txt(m.preview?'模拟 · 非真实':m.weatherOK?m.aqTime:m.status,9,MUTED,false,1)]);
+// Model forecast, one column per future hour. Missing hours leave a gap; never read as zero.
+function forecastChart(m,hours,width,plotH,compact) {
+  var p=m.forecast.slice(0,hours), available=p.filter(function(x){return aqiCategory(x.value);});
+  var title=txt('未来 '+hours+'h · IQAir',compact?10:13,MUTED,true,1);
+  if(!available.length)return col([title,space(3),txt('预测暂无有效数据',compact?10:12,MUTED,false,1)]);
+  var peak=Math.max.apply(null,available.map(function(x){return x.value;}));
+  var scale=Math.max(100,Math.ceil(peak/50)*50), spacing=hours>24?2:3;
+  var barW=Math.max(1,Math.floor((width-spacing*(hours-1))/hours));
+  var bars=[];
+  for(var i=0;i<hours;i++){
+    var x=p[i], cat=x?aqiCategory(x.value):null;
+    var bh=cat?Math.max(2,Math.round(plotH*x.value/scale)):0;
+    if(i)bars.push(gap(spacing));
+    bars.push(Container({width:barW,height:plotH,child:cat?col([space(plotH-bh),Container({width:barW,height:bh,cornerRadius:Math.min(3,barW/2),backgroundColor:Color.hex(cat.color),child:SizedBox({width:1,height:1})})]):SizedBox({width:barW,height:plotH})}));
   }
-  return col([h,space(3),aqiHero(m,tight?41:49,true),Spacer(),
-    weatherHeader(m,11,12),txt(m.status,9,MUTED,false,1)]);
+  var labels=[0,Math.floor((hours-1)/2),hours-1].map(function(i){
+    var t=p[0].time+i*3600;
+    var d=new Date((t+8*3600)*1000), start=new Date((p[0].time+8*3600)*1000);
+    var offset=Math.round((Date.UTC(d.getUTCFullYear(),d.getUTCMonth(),d.getUTCDate())-Date.UTC(start.getUTCFullYear(),start.getUTCMonth(),start.getUTCDate()))/86400000);
+    return (offset>0?'+'+offset+'日 ':'')+timeLabel(t*1000);
+  });
+  var header=hrow([title,Spacer(),txt('峰值 '+peak,compact?10:13,aqiCategory(peak).color,true,1)]);
+  return col([header,space(3),hrow(bars),space(2),hrow([txt(labels[0],9,MUTED,false,1),Spacer(),txt(labels[1],9,MUTED,false,1),Spacer(),txt(labels[2],9,MUTED,false,1)])]);
+}
+function compactAqi(m,size) {
+  var c=m.cat?m.cat.color:MUTED;
+  return hrow([txt(m.q===null?'—':m.q,size,c,true,1),gap(5),col([txt('上海 · AQI',10,MUTED,true,1),txt(m.cat?m.cat.label:'未知',10,c,true,1)])]);
+}
+function smallCard(m,dim) {
+  var tight=dim.width<155||dim.height<150, pad=tight?10:12;
+  var h=txt(m.preview?'测试 · 非真实':'上海 · 宝山',10,MUTED,true,1);
+  var warn=weatherHeader(m,m.primary==='weather'?13:10,m.primary==='weather'?17:12);
+  var aq=compactAqi(m,m.primary==='weather'?(tight?25:28):(tight?34:40));
+  return col([h,space(2),m.primary==='weather'?warn:aq,m.primary==='weather'?aq:warn,Spacer(),forecastChart(m,6,dim.width-2*pad,tight?23:28,true)]);
 }
 function mediumCard(m,dim) {
-  var w=dim.width, h=dim.height;
-  var left=Math.floor((w-32)*0.53),right=Math.max(90,w-32-left);
-  var panelHeight=Math.max(82,h-46), small=h<155;
-  var wp=box(col([weatherHeader(m,small?16:18,22),space(3),txt(subtitle(m),11,MUTED,false,2),
-    (m.a&&!small)?txt(m.a.content,12,INK,false,2):txt(m.status,10,MUTED,false,1)]),m.primary==='weather'?left:right,9,panelHeight);
-  var ap=box(aqiHero(m,small?35:44,false),m.primary==='aqi'?left:right,9,panelHeight);
-  return col([hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',12,MUTED,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(5),
-    hrow(m.primary==='weather'?[wp,gap(8),ap]:[ap,gap(8),wp])]);
+  var half=Math.floor((dim.width-32)/2), small=dim.height<155;
+  var wp=box(col([weatherHeader(m,small?13:15,18),txt(subtitle(m),10,MUTED,false,1)]),half,6);
+  var ap=box(compactAqi(m,small?28:34),half,6);
+  return col([hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',12,INK,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(3),
+    hrow(m.primary==='weather'?[wp,gap(8),ap]:[ap,gap(8),wp]),Spacer(),forecastChart(m,12,dim.width-24,small?27:34,true)]);
 }
 function largeCard(m,dim,extra) {
-  var short=dim.height<320, wide=!!extra, maxRows=short?1:2;
-  var n=wide?56:short?42:50;
-  var info=col([weatherHeader(m,wide?24:21,wide?30:25),space(3),txt(subtitle(m),12,MUTED,false,1)]);
-  var wp=box(col([info,space(5),m.a?txt(m.a.content,13,INK,false,m.list.length>1?2:short?2:3):txt(m.status,13,MUTED,false,2)]),Size.infinity,12);
-  var aqi=box(hrow([aqiHero(m,n,false),Spacer(),m.cat?Gauge({value:Math.min(m.q,500),min:0,max:500,size:short?54:64,strokeWidth:6,trackColor:Color.hex('#354252'),progressColor:Color.hex(m.cat.color),child:Image.symbol('aqi.high',{font:Font.system(22),color:Color.hex(m.cat.color)})}):txt('—',24,MUTED,true,1)]),Size.infinity,10);
-  var children=[hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',16,INK,true,1),Spacer(),txt(m.preview?'测试':m.status,10,MUTED,false,1)]),space(8)];
-  if(m.primary==='weather')children.push(wp,space(8),aqi);else children.push(aqi,space(8),wp);
+  var short=dim.height<320,wide=!!extra, half=Math.floor((dim.width-32)/2);
+  var wp=box(col([weatherHeader(m,wide?23:17,wide?28:22),space(2),txt(subtitle(m),11,MUTED,false,1),space(4),
+    m.a?txt(m.a.content,12,INK,false,short?2:3):txt(m.status,12,MUTED,false,1)]),half,9);
+  var ap=box(aqiHero(m,wide?64:52,false),half,9);
+  var children=[hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',16,INK,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(7),
+    hrow(m.primary==='weather'?[wp,gap(8),ap]:[ap,gap(8),wp])];
   if(m.list.length>1) {
-    children.push(space(5),txt('其他有效预警 · '+(m.list.length-1)+' 条',11,MUTED,true,1));
-    m.list.slice(1,maxRows).forEach(function(a){children.push(hrow([weatherIcon(a.type,COLORS[a.level]||'#F9D65C',17),gap(7),txt(title(a),13,COLORS[a.level]||'#F9D65C',true,1),Spacer(),txt(a.area,11,MUTED,false,1)]));});
-    if(m.list.length>maxRows)children.push(txt('另有 '+(m.list.length-maxRows)+' 条',11,MUTED,false,1));
+    children.push(space(5),txt('其他 '+(m.list.length-1)+' 条有效预警',11,MUTED,true,1));
+    children.push(hrow([weatherIcon(m.list[1].type,COLORS[m.list[1].level]||'#F9D65C',14),gap(4),txt(title(m.list[1]),12,COLORS[m.list[1].level]||'#F9D65C',true,1),Spacer(),txt(m.list[1].area,10,MUTED,false,1)]));
   }
-  children.push(Spacer(),txt('全市 / 宝山区 · '+m.aqTime+' · CAMS 估算',10,MUTED,false,1));
+  children.push(Spacer(),forecastChart(m,wide?48:24,dim.width-24,short?53:78,false),space(4),txt(m.aqTime+' · IQAir · 预测非实测',10,MUTED,false,1));
   return col(children);
 }
 function accessory(m,family) {
@@ -294,11 +363,11 @@ function activityOptions(state,err,preview) {
   var small=weather?a.type.slice(0,3):'AQI';
   var icon=weather?a.type:'空气质量';
   var value=m.q===null?'—':String(m.q);
-  var detail=weather?subtitle(m):'上海市中心 · 美国 AQI';
+  var detail=weather?subtitle(m):'上海 · 美国 AQI';
   // Both kinds of risk stay visible when simultaneous; no alert sound for periodic updates.
   var panel=Column({children:[hrow([weatherIcon(icon,c,25),gap(6),txt((preview?'测试 · ':'')+name,17,c,true,1),Spacer(),txt(value,28,m.cat?m.cat.color:MUTED,true,1)]),
     hrow([txt(detail,12,null,false,1),Spacer(),txt(m.cat?m.cat.label:'AQI 未知',11,m.cat?m.cat.color:MUTED,true,1)]),
-    txt(weather?a.content.slice(0,75):'美国 AQI 超过 100 · 模型估算',12,null,false,2),txt(m.status,10,'#9CA3AF',false,1)]});
+    txt(weather?a.content.slice(0,75):'美国 AQI 超过 100 · IQAir 数据',12,null,false,2),txt(m.status,10,'#9CA3AF',false,1)]});
   var leading=weatherIcon(icon,c,21);
   var trailing=weather&&m.abnormal?txt(value,14,m.cat.color,true,1):weather?txt(small,12,c,true,1):txt(value,15,c,true,1);
   return {content:panel,island:{compactLeading:leading,compactTrailing:trailing,minimal:weatherIcon(icon,c,18),
@@ -334,9 +403,14 @@ function run() {
   var now=Date.now(), state=Storage.get(KEY)||{}, err=false;
   var preview=PREVIEW || (typeof Widget!=='undefined' && Widget.parameter==='demo');
   if(preview) {
-    state={lastOK:now,active:PREVIEW_WEATHER?{demo:{area:'宝山区',type:PREVIEW_TYPE,level:PREVIEW_LEVEL,time:'20261216210000',content:'模拟：'+PREVIEW_TYPE+PREVIEW_LEVEL+'预警，非实际气象预警。'}}:{},missing:{},aqi:PREVIEW_AQI,aqiTime:Math.floor(now/1000),aqiError:false};
+    state={lastOK:now,active:PREVIEW_WEATHER?{demo:{area:'宝山区',type:PREVIEW_TYPE,level:PREVIEW_LEVEL,time:'20261216210000',content:'模拟：'+PREVIEW_TYPE+PREVIEW_LEVEL+'预警，非实际气象预警。'}}:{},missing:{},aqi:PREVIEW_AQI,aqiTime:Math.floor(now/1000),aqiError:false,forecastFetched:now,forecast:parseForecast({time:Array.from({length:48},function(_,i){return Math.floor(now/3600000)*3600+(i+1)*3600;}),us_aqi:Array.from({length:48},function(_,i){return [180,166,154,140,128,114,99,88,72,58,47,39,34,43,55,72,95,110,129,145,162,180,205,240][i%24];})},now)};
     try{syncActivity(state,false,true);}catch(e){console.warn('测试活动失败: '+e);}
     Script.setWidget(display(state,false,true)); return;
+  }
+  // Prevent cached Open-Meteo readings from being displayed under the IQAir label.
+  if(state.aqiSource!=='IQAir'){
+    ['aqi','aqiTime','aqiAbove','aqiChecked','aqiError','forecast','forecastFetched','forecastError'].forEach(function(k){delete state[k];});
+    state.aqiSource='IQAir';
   }
   var events=[];
   try {
@@ -346,13 +420,18 @@ function run() {
   } catch(e) {err=true;state.missing={};console.warn('天气接口异常，不判定解除: '+e);}
   if(SHOW_AQI) {
     // Widget processes have a short execution budget; refresh AQI no more than every 30 minutes.
-    if(!state.aqiChecked || (!state.aqiTime&&!state.aqiError) || now-state.aqiChecked>=30*60000) {
+    if(!state.aqiChecked || (!state.aqiTime&&!state.aqiError) || (!state.forecastFetched&&!state.forecastError) || now-state.aqiChecked>=30*60000) {
       state.aqiChecked=now;
       try{
         var reading=readAQI(now), q=reading.value, before=state.aqiAbove, above=q>100;
-        state.aqi=q;state.aqiTime=reading.time;state.aqiAbove=above;state.aqiError=false;
-        if(above&&before!==true)send('上海美国 AQI '+q,'空气质量','上海市中心估算 · Open-Meteo / CAMS Global');
-      }catch(e){state.aqiError=true;console.warn('AQI: '+e);}
+        state.forecast=reading.forecast;state.forecastFetched=now;
+        state.forecastError=!reading.forecast.some(function(p){return p.value!==null;});
+        state.aqiError=q===null;
+        if(q!==null){
+          state.aqi=q;state.aqiTime=reading.time;state.aqiAbove=above;
+          if(above&&before!==true)send('上海美国 AQI '+q,'空气质量','上海 · IQAir 美国 AQI⁺');
+        }
+      }catch(e){state.aqiError=true;state.forecastError=true;console.warn('AQI: '+e);}
     }
   }
   Storage.set(KEY,state);
@@ -361,4 +440,4 @@ function run() {
   Script.setWidget(display(state,err,false));
   Script.return({targetCount:alerts(state).length,weatherOK:!err,aqi:validAqi(state,now)?state.aqi:null});
 }
-if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel}; else run();
+if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display}; else run();
