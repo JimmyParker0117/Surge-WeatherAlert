@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.6.6 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.6.7 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -423,102 +423,71 @@ function activityOptions(state,err,preview,mode) {
     var extra=i===limit-1&&m.list.length>limit?' +'+(m.list.length-limit):'';
     return (preview&&i===0?'测试 ':'')+areaShort(x)+' '+x.type+x.level.replace('色','')+extra;
   }
-  // Expanded island uses a centered two-column tree.
-  // Never put a large number in the camera-flanking leading/trailing regions.
-  // Tight width is intentional: native Rows fill their horizontal proposal.
-  function paired(island,icons,level) {
-    // The expanded island may show a valid AQI even when it is normal.
-    var showAqi=aqiRisk||(island&&weather&&!!m.cat);
-    var dual=weather&&showAqi;
-    var limit=Math.min(island?3:2,m.list.length);
-    if(level>=1)limit=Math.min(2,limit);
-    var left=null,right=null;
-    if(weather) {
-      var selected=m.list.slice(0,limit), leftNodes=[];
-      if(level>=3) {
-        leftNodes=[t(selected.map(function(x,i){return alertLabel(x,i,limit);}).join('\n'),12,INK,true,'center',2)];
-      } else {
-        leftNodes=selected.map(function(x,i){
-          var color=warningColor(x), name=alertLabel(x,i,limit);
-          return icons?Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
-            oneIcon(x.type,color,15),t(name,13,color,true,'center')
-          ]}):t(name,13,color,true,'center');
-        });
-      }
-      left=leftNodes.length===1?leftNodes[0]:Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:leftNodes});
-    }
-    if(showAqi) {
-      right=level>=3?t('AQI\n'+value,value.length<=2?21:18,qColor,true,'center',2):
-        Column({crossAxisAlignment:'center',children:[t('AQI',10,MUTED,false,'center'),t(value,bigSize,qColor,true,'center')]});
-    }
-    // Equal-width columns form two independently centered halves around
-    // an invisible midpoint, regardless of the AQI digit count.
-    if(dual&&level>=4)return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[Container({width:128,child:left}),gap(10),Container({width:128,child:right})]});
-    if(dual)return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
-      Container({width:128,child:Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[left]})}),
-      gap(10),
-      Container({width:128,child:Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[right]})})
+  // The native activity encoding is limited to 4KB across both surfaces.
+  // Reuse a lean row recipe, not the richer widget wrappers. Weather icons
+  // are retained at every level on BOTH Lock Screen and expanded island.
+  function centeredWarning(x,label,size,iconSize) {
+    var color=warningColor(x);
+    return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+      oneIcon(x.type,color,iconSize),t(label,size,color,true,'center',2)
     ]});
-    // In single-column cases, center the available content without reserving
-    // a blank column for a missing or invalid reading.
-    return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[left||right||t('暂无异常',12,MUTED,false,'center')]});
   }
-  // Lock screen: a real, hierarchical alert banner, independent of island.
-  // Keep one icon per visible warning even in size-reduction modes.
-  function lockBanner(level) {
-    var both=weather&&aqiRisk, children=[], limit=Math.min(m.list.length,2);
-    if(weather) {
-      var chosen=m.list.slice(0,limit);
-      var sameArea=m.list.every(function(x){return x.area===a.area;});
-      var showHeading=level===0;
-      var nodes=[];
-      if(showHeading) {
-        var heading=(preview?'测试 · ':'')+(sameArea?areaShort(a):'上海')+' · '+m.list.length+'条预警';
-        nodes.push(t(heading,12,INK,true,'leading'),space(4));
-      }
-      chosen.forEach(function(x,i){
-        var tint=warningColor(x), extra=i===limit-1&&m.list.length>limit?' +'+(m.list.length-limit):'';
-        var label=(showHeading&&sameArea?'':areaShort(x)+' ')+x.type+x.level+extra;
-        if(preview&&!showHeading&&i===0)label='测试 '+label;
-        // Dense cases retain the warning type, severity and area.
-        var length=Array.from(label).length;
-        var fontSize=both?(length>10?13:length>8?15:17):(length>12?15:18);
-        if(i&&level===0)nodes.push(space(5));
-        nodes.push(Row({mainAxisAlignment:'start',crossAxisAlignment:'center',children:[
-          (level===0?Container({width:26,child:oneIcon(x.type,tint,22)}):oneIcon(x.type,tint,level>=3?18:22)),gap(6),t(label,fontSize,tint,true,'leading',2)
-        ]}));
-      });
-      var block=Column({mainAxisAlignment:'center',crossAxisAlignment:'start',children:nodes});
-      children.push(Container({width:both?180:220,child:block}));
-    }
-    if(aqiRisk) {
-      if(both)children.push(gap(10));
-      var aq=Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
-        t('AQI',12,MUTED,true,'center'),
-        t(value,value.length<=3?36:28,qColor,true,'center')
-      ]});
-      if(!both&&level<2)children.push(Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
-        oneIcon('空气质量',qColor,24),gap(10),aq
-      ]}));
-      else children.push(Container({width:both?70:110,child:aq}));
-    }
-    if(!children.length)children.push(t('暂无异常',14,MUTED,true,'center'));
-    // Use only explicit insets and a single centered row; avoid redundant
-    // spacer/container trees that inflate the native ActivityKit payload.
+  function warningGroup(nodes) {
+    return nodes.length===1?nodes[0]:Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:nodes});
+  }
+  function aqiBlock(size,level) {
+    if(level>=3)return t('AQI\n'+value,Math.min(size,23),qColor,true,'center',2);
     return Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
-      space(level>=3?10:14),
-      Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[gap(16)].concat(children,[gap(16)])}),
-      space(level>=3?10:14)
+      t('AQI',11,MUTED,false,'center'),t(value,size,qColor,true,'center')
+    ]});
+  }
+  function expanded(level) {
+    var showAqi=aqiRisk||(weather&&!!m.cat), dual=weather&&showAqi;
+    var limit=Math.min(m.list.length,level>=5?1:level===0?3:2);
+    var left=weather?warningGroup(m.list.slice(0,limit).map(function(x,i){
+      return centeredWarning(x,alertLabel(x,i,limit),13,15);
+    })):null;
+    var right=showAqi?aqiBlock(bigSize,level):null;
+    if(dual)return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+      Container({width:128,child:left}),Container({width:128,child:right})
+    ]});
+    return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+      left||right||t('暂无异常',12,MUTED,false,'center')
+    ]});
+  }
+  function lockBanner(level) {
+    var both=weather&&aqiRisk, limit=Math.min(m.list.length,level>=5?1:2);
+    var left=null,right=null, nodes=[];
+    if(weather) {
+      var sameArea=m.list.every(function(x){return x.area===a.area;});
+      var heading=level===0;
+      m.list.slice(0,limit).forEach(function(x,i){
+        var extra=i===limit-1&&m.list.length>limit?' +'+(m.list.length-limit):'';
+        var label=(heading&&sameArea?'':areaShort(x)+' ')+x.type+x.level+extra;
+        if(preview&&!heading&&i===0)label='测试 '+label;
+        var len=Array.from(label).length;
+        var size=both?(len>10?13:len>8?15:17):(len>12?15:18);
+        nodes.push(centeredWarning(x,label,size,level>=3?18:22));
+      });
+      if(heading)nodes.unshift(t((preview?'测试 · ':'')+(sameArea?areaShort(a):'上海')+' · '+m.list.length+'条预警',12,INK,true,'center'));
+      left=warningGroup(nodes);
+    }
+    if(aqiRisk)right=aqiBlock(value.length<=3?36:28,level);
+    var core=both?Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+      Container({width:174,child:left}),Container({width:92,child:right})
+    ]}):left||right||t('暂无异常',14,MUTED,true,'center');
+    // Center the actual content group, without fixed left-aligned columns,
+    // dummy spacers or redundant outer rows. Keep generous vertical insets.
+    if(level>=2)return core;
+    return Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+      space(level<2?14:10),core,space(level<2?14:10)
     ]});
   }
   var island={
     compactLeading:weather?(mode<4?oneIcon(icon,c,21):t('!',13,c,true)):t('AQI',13,qColor,false),
     compactTrailing:aqiRisk?t(value,compactSize,qColor,false):t(compactWeather,12,c,false),
-    expanded:{bottom:mode>=5?t((weather?m.list.map(function(x,i){return i<2?alertLabel(x,i,Math.min(2,m.list.length)):'';}).filter(Boolean).join(' · '):'')+((aqiRisk||(weather&&m.cat))?(weather?'\n':'')+'AQI '+value:''),13,c,true,'center',3):paired(true,mode<2,mode)}
+    expanded:{bottom:expanded(mode)}
   };
-  // Do not duplicate a minimal symbol: the system can use its default minimal presentation.
-  // Keep the two surfaces independent; drop secondary headings and expanded
-  // detail before removing weather icons from the lock screen.
   return {content:lockBanner(mode),island:island,staleAfter:Duration.minutes(30)};
 }
 function activitySizeError(e) {
