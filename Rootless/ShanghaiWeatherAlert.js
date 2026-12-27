@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.6.3 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.6.4 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -457,15 +457,52 @@ function activityOptions(state,err,preview,mode) {
     if(!children.length)children.push(t('暂无异常',12,MUTED,false,'center'));
     return Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:children});
   }
+  // Lock Screen / Notification Centre has its own restrained banner.
+  // Explicit edge insets and a centered, narrow content group keep text
+  // away from the system's rounded corners. Do not reuse the island tree.
+  function lockBanner(level) {
+    var both=weather&&aqiRisk, children=[];
+    var limit=Math.min(m.list.length,2);
+    var iconSize=16;
+    if(weather) {
+      var nodes=[];
+      var chosen=m.list.slice(0,limit);
+      var withIcons=level===0;
+      chosen.forEach(function(x,i){
+        if(i)nodes.push(space(3));
+        var tint=warningColor(x);
+        var label=alertLabel(x,i,limit);
+        if(withIcons)nodes.push(Row({mainAxisAlignment:'start',crossAxisAlignment:'center',children:[
+          Container({width:21,child:oneIcon(x.type,tint,iconSize)}),gap(5),t(label,14,tint,false,'leading')
+        ]}));
+        else nodes.push(t(label,14,tint,false,'leading'));
+      });
+      var warningBlock=level===3?t(chosen.map(function(x,i){return alertLabel(x,i,limit);}).join('\n'),13,c,false,'leading',2):
+        Column({mainAxisAlignment:'center',crossAxisAlignment:'start',children:nodes});
+      children.push(Container({width:both?166:195,child:warningBlock}));
+    }
+    if(aqiRisk) {
+      if(both)children.push(gap(12));
+      var aq=level===3?t('AQI '+value,17,qColor,false,'center'):
+        Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+          t('AQI',10,MUTED,false,'center'),t(value,value.length<=3?29:23,qColor,true,'center')
+        ]});
+      children.push(Container({width:both?66:95,child:aq}));
+    }
+    if(!children.length)children.push(t('暂无异常',12,MUTED,false,'center'));
+    var body=Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:children});
+    return Column({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[
+      space(10),Row({mainAxisAlignment:'center',crossAxisAlignment:'center',children:[gap(14),Spacer(),body,Spacer(),gap(14)]}),space(10)
+    ]});
+  }
   var island={
     compactLeading:weather?(mode<3?oneIcon(icon,c,21):t('!',13,c,true)):t('AQI',13,qColor,false),
     compactTrailing:aqiRisk?t(value,compactSize,qColor,false):t(compactWeather,12,c,false),
     expanded:{bottom:paired(true,mode<2,mode)}
   };
   // Do not duplicate a minimal symbol: the system can use its default minimal presentation.
-  // Use the same centered composition on Lock Screen; only remove icons
-  // from the second surface first if the native encoding hits the limit.
-  return {content:paired(false,mode===0,mode),island:island,staleAfter:Duration.minutes(30)};
+  // Keep the two surfaces independent; simplify the lock banner first.
+  return {content:lockBanner(mode),island:island,staleAfter:Duration.minutes(30)};
 }
 function activitySizeError(e) {
   return /(?:\b4096\b|\b4\s*kb\b|(?:payload|content).*(?:too large|exceed|size limit)|live activity.*\d+\s*bytes)/i.test(String(e));
