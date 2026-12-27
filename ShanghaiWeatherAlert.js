@@ -1,4 +1,4 @@
-// Shanghai Weather Alert v3.7
+// Shanghai Weather Alert v3.8
 const URL='https://d1.weather.com.cn/shweather/alarm.json';
 const PAGE='https://sh.weather.com.cn/zhyj/';
 const KEY='ShanghaiWeatherAlert.v3';
@@ -38,6 +38,8 @@ function parse(body){
  const data=JSON.parse(s);if(!data||typeof data!=='object'||Array.isArray(data))throw Error('接口格式异常');
  const active={};
  for(const [key,v] of Object.entries(data)){
+  // Explicit central-city alerts are not citywide alerts; ignore this known non-target record.
+  if(v&&v.province==='上海市中心城区'&&v.city==='上海市'&&v.town==='上海市')continue;
   if(!v||typeof v.town!=='string'||typeof v.status!=='string'||typeof v.type!=='string'||typeof v.level!=='string'||!/^\d{14}$/.test(v.time)||typeof v.content!=='string'||v.province!=='上海市'||v.city!=='上海市')throw Error('预警字段异常: '+key);
   const town=v.town.trim();if(!town)throw Error('无法确认预警范围: '+key);if(!areas.includes(town))continue;
   if(v.status!=='0')throw Error('目标地区出现未验证状态: '+v.status);
