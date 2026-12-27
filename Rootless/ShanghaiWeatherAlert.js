@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.3 (based on Surge v3.7)
+// Shanghai Weather Alert — Rootless v1.3.1 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -97,7 +97,10 @@ function parse(body) {
   var active = {};
   Object.keys(d).forEach(function(k) {
     var v = d[k];
-    if (!v || typeof v.town !== 'string' || v.province !== '上海市' || v.city !== '上海市') throw Error('地区字段异常');
+    // Shanghai's official feed distinguishes city-center alerts from citywide ones.
+    // This known record is not a target; do not let it invalidate the whole snapshot.
+    if (v && v.province === '上海市中心城区' && v.city === '上海市' && v.town === '上海市') return;
+    if (!v || typeof v.town !== 'string' || v.province !== '上海市' || v.city !== '上海市') throw Error('地区字段异常: '+k+' (province='+String(v&&v.province)+', city='+String(v&&v.city)+', town='+String(v&&v.town)+')');
     var town = v.town.trim();
     if (!town) throw Error('地区字段为空');
     if (AREAS.indexOf(town) < 0) return;
