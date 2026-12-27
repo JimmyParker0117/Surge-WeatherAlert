@@ -1,7 +1,9 @@
-// Shanghai Weather Alert — Rootless v1.0 (based on Surge v3.7)
+// Shanghai Weather Alert — Rootless v1.1 (based on Surge v3.7)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
+var PREVIEW_TYPE = '低温';        // any supported warning type
+var PREVIEW_LEVEL = '蓝色';       // 白色 / 蓝色 / 黄色 / 橙色 / 红色
 var LOCAL_NOTIFICATIONS = false;  // true only if you want Rootless to send notifications itself
 var SHOW_AQI = true;
 var URL = 'https://d1.weather.com.cn/shweather/alarm.json';
@@ -13,6 +15,78 @@ var AREAS = ['宝山区','全市','上海市','上海全市','上海市全市'];
 var COLORS = {'白色':'#D1D5DB','蓝色':'#60A5FA','黄色':'#FACC15','橙色':'#FB923C','红色':'#F87171'};
 var ICONS = {'白色':'⚪','蓝色':'🔵','黄色':'🟡','橙色':'🟠','红色':'🔴'};
 var RANK = {'白色':0,'蓝色':1,'黄色':2,'橙色':3,'红色':4};
+var WEATHER_SYMBOLS = {
+  "台风": "hurricane",
+  "暴雨": "cloud.heavyrain",
+  "暴雪": "cloud.snow",
+  "寒潮": "wind.snow",
+  "大风": "wind",
+  "低温": "thermometer.snowflake",
+  "霜冻": "snowflake",
+  "高温": "thermometer.sun",
+  "雷电": "cloud.bolt",
+  "冰雹": "cloud.hail",
+  "大雾": "cloud.fog",
+  "霾": "sun.haze",
+  "道路结冰": [
+    "car.side",
+    "snowflake"
+  ],
+  "严寒": "thermometer.low",
+  "低温冰冻": "thermometer.snowflake",
+  "低温凝冻": "thermometer.snowflake",
+  "低温雨雪冰冻": "cloud.sleet",
+  "冰冻": "snowflake",
+  "大雪": "cloud.snow",
+  "寒冷": "thermometer.low",
+  "干旱": "sun.max",
+  "强季风": "wind",
+  "强对流": "cloud.bolt.rain",
+  "强降温": "thermometer.low",
+  "强降雨": "cloud.heavyrain",
+  "持续低温": "thermometer.snowflake",
+  "沙尘暴": "sun.dust",
+  "沙尘": "sun.dust",
+  "海上大雾": "cloud.fog",
+  "海上大风": "wind",
+  "海上雷电": "cloud.bolt",
+  "海上雷雨大风": "cloud.bolt.rain",
+  "海区大雾": "cloud.fog",
+  "海区大风": "wind",
+  "灰霾": "sun.haze",
+  "电线积冰": [
+    "bolt",
+    "snowflake"
+  ],
+  "道路冰雪": [
+    "car.side",
+    "snowflake"
+  ],
+  "降温": "thermometer.low",
+  "雨雪": "cloud.sleet",
+  "雪灾": "cloud.snow",
+  "雷暴大风": "cloud.bolt.rain",
+  "雷暴": "cloud.bolt.rain",
+  "雷雨大风": "cloud.bolt.rain",
+  "雷雨强风": "cloud.bolt.rain",
+  "空气质量": "aqi.high",
+  "龙卷风": "tornado",
+  "森林火险": "flame",
+  "森林火灾": "flame",
+  "洪水": "water.waves",
+  "山洪": "water.waves"
+};
+// SF Symbols are rendered at the requested point size in one severity tint.
+function symbolFor(type) {
+  var kind=String(type||'').trim().replace(/预警(?:信号)?$/, '');
+  return Object.prototype.hasOwnProperty.call(WEATHER_SYMBOLS,kind)?WEATHER_SYMBOLS[kind]:'exclamationmark.triangle';
+}
+function weatherIcon(type, color, size) {
+  var spec=symbolFor(type);
+  function image(name, n) { return Image.symbol(name,{font:Font.system(n),color:Color.hex(color),renderingMode:'monochrome'}); }
+  if(Array.isArray(spec)) return Row({children:[image(spec[0],size*0.64),image(spec[1],size*0.57)]});
+  try {return image(spec,size);}catch(e){return image('exclamationmark.triangle',size);}
+}
 function parse(body) {
   var s = String(body).trim().replace(/^\uFEFF/, '');
   var m = s.match(/^alarm_callback\s*\(([\s\S]*)\)\s*;?$/);
@@ -100,7 +174,7 @@ function display(state, err, preview) {
   var detail=a?txt(a.area+' · 共 '+list.length+' 条',12,null,false,1):txt('上海全市 / 宝山区',12,null,false,1);
   var body=a?txt(a.content.slice(0,96),12,null,false,3):null;
   var aq=SHOW_AQI&&Number.isInteger(state.aqi)&&!state.aqiError?txt('上海市中心美国 AQI '+state.aqi,11,null,false,1):null;
-  var children=[header,detail]; if(body)children.push(body); if(aq)children.push(aq); children.push(txt(status,10,'#9CA3AF',false,2));
+  var children=[a?Row({children:[weatherIcon(a.type,col,22),SizedBox({width:6}),header]}):header,detail]; if(body)children.push(body); if(aq)children.push(aq); children.push(txt(status,10,'#9CA3AF',false,2));
   return new Widget({padding:EdgeInsets.all(12),refreshInterval:Duration.minutes(10),child:Column({children:children})});
 }
 function activityOptions(state, err, preview) {
@@ -110,8 +184,8 @@ function activityOptions(state, err, preview) {
   var pending=Object.keys(state.missing||{}).length>0;
   if(pending&&!err&&!preview)status='预警结束待确认';
   // Keep the trees small; full message stays in the widget and notifications.
-  var panel=Column({children:[txt((preview?'测试 · ':'')+title(a),16,c,true,1),txt(a.area+' · '+list.length+' 条',12,null,false,1),txt(a.content.slice(0,80),12,null,false,2),txt(status,10,'#9CA3AF',false,1)]});
-  return {content:panel,island:{compactLeading:txt(ICONS[a.level]||'⚠️',14,c,true,1),compactTrailing:txt(short,12,c,true,1),minimal:txt(ICONS[a.level]||'⚠️',13,c,true,1),expanded:{bottom:Column({children:[txt((preview?'测试 · ':'')+a.area+' '+title(a),14,c,true,1),txt(list.length+' 条 · '+status,11,null,false,1)]})}},staleAfter:Duration.minutes(30)};
+  var panel=Column({children:[Row({children:[weatherIcon(a.type,c,23),SizedBox({width:6}),txt((preview?'测试 · ':'')+title(a),16,c,true,1)]}),txt(a.area+' · '+list.length+' 条',12,null,false,1),txt(a.content.slice(0,80),12,null,false,2),txt(status,10,'#9CA3AF',false,1)]});
+  return {content:panel,island:{compactLeading:weatherIcon(a.type,c,21),compactTrailing:txt(short,12,c,true,1),minimal:weatherIcon(a.type,c,18),expanded:{bottom:Column({children:[Row({children:[weatherIcon(a.type,c,22),SizedBox({width:6}),txt((preview?'测试 · ':'')+a.area+' '+title(a),14,c,true,1)]}),txt(list.length+' 条 · '+status,11,null,false,1)]})}},staleAfter:Duration.minutes(30)};
 }
 function syncActivity(state, err, preview) {
   var name=preview?TEST_TITLE:TITLE;
@@ -140,7 +214,7 @@ function run() {
   var now=Date.now(), state=Storage.get(KEY)||{}, err=false;
   var preview=PREVIEW || (typeof Widget!=='undefined' && Widget.parameter==='demo');
   if(preview) {
-    state={lastOK:now,active:{demo:{area:'宝山区',type:'低温',level:'蓝色',time:'20261216210000',content:'模拟：最低气温可能降至0℃以下，非实际气象预警。'}},missing:{}};
+    state={lastOK:now,active:{demo:{area:'宝山区',type:PREVIEW_TYPE,level:PREVIEW_LEVEL,time:'20261216210000',content:'模拟：'+PREVIEW_TYPE+PREVIEW_LEVEL+'预警，非实际气象预警。'}},missing:{}};
     try{syncActivity(state,false,true);}catch(e){console.warn('测试活动失败: '+e);}
     Script.setWidget(display(state,false,true)); return;
   }
@@ -167,4 +241,4 @@ function run() {
   Script.setWidget(display(state,err,false));
   Script.return({targetCount:alerts(state).length,weatherOK:!err,aqi:state.aqiError?null:state.aqi||null});
 }
-if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts}; else run();
+if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon}; else run();
