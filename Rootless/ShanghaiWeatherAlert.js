@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.6.8 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.6.9 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -253,7 +253,7 @@ function viewModel(state,err,preview,now) {
   return {list:list,a:a,q:q,cat:cat,abnormal:abnormal,weatherOK:weatherOK,pending:pending,preview:preview,forecast:forecastPoints(state,now),
     // Weather warning first; abnormal AQI first if no weather warning. If both normal, feature AQI.
     primary:a?'weather':abnormal?'aqi':!weatherOK?'weather':'aqi',
-    status:preview?'模拟 · 非真实':!weatherOK?'预警检测异常':pending?'结束待确认':'天气 '+timeLabel(state.lastOK),
+    status:preview?'模拟 · 非真实':!weatherOK?'预警获取异常':pending?'结束待确认':'天气 '+timeLabel(state.lastOK),
     aqTime:cat?'AQI '+timeLabel(state.aqiTime*1000):'AQI 暂无有效数据'};
 }
 function space(h){return SizedBox({height:h});}
@@ -265,7 +265,7 @@ function flat(child,width) {
   return Container({width:width,child:child});
 }
 function weatherLabel(m) {
-  return m.a?title(m.a):m.weatherOK?'暂无气象预警':'预警状态未知';
+  return m.a?title(m.a):m.weatherOK?'暂无气象预警':'预警获取异常';
 }
 function warningColor(a){return COLORS[a.level]||COLORS['黄色'];}
 function weatherColor(m) {return m.a?warningColor(m.a):!m.weatherOK?COLORS['黄色']:'#48D597';}
@@ -348,19 +348,21 @@ function smallCard(m,dim) {
   var content=[m.primary==='weather'?warn:aq,m.primary==='weather'?aq:warn,Spacer(),forecastChart(m,6,dim.width-2*pad,dense?14:multi?18:tight?20:26,true,dense)];
   return col(dense&&m.weatherOK&&!m.pending&&!m.preview?content:[h].concat(content));
 }
+// A failed query with no cached warning is already shown in weatherHeader.
+// Avoid echoing the same status in the card heading and body.
+function cardStatus(m) {return (!m.weatherOK&&!m.a&&!m.preview)?'':m.preview?'模拟':m.status;}
 function mediumCard(m,dim) {
   var half=Math.floor((dim.width-36)/2), small=dim.height<155,multi=m.list.length>1,dense=m.list.length>=4;
   var wp=flat(multi?warningRows(m,dense?(small?4:5):small?2:3,dense?11:small?11:12,dense?13:15,true,false):col([weatherHeader(m,small?14:16,20),space(2),txt(subtitle(m),11,MUTED,false,1)]),half);
   var ap=flat(dense?aqiHero(m,small?34:41,true,true):compactAqi(m,small?32:38),half);
-  return col([hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',12,INK,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(3),
+  return col([hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',12,INK,true,1)].concat(cardStatus(m)?[Spacer(),txt(cardStatus(m),10,MUTED,false,1)]:[])),space(3),
     hrow(m.primary==='weather'?[wp,gap(12),ap]:[ap,gap(12),wp]),Spacer(),forecastChart(m,12,dim.width-24,dense?24:small?29:36,true,dense)]);
 }
 function largeCard(m,dim,extra) {
   var short=dim.height<320,wide=!!extra, half=Math.floor((dim.width-36)/2),multi=m.list.length>1,dense=m.list.length>=6;
-  var wp=flat(multi?warningRows(m,wide?(dense?10:8):short?(dense?5:3):dense?7:5,dense?(wide?14:12):wide?16:14,dense?14:wide?19:15,false,false):col([weatherHeader(m,wide?23:19,wide?28:24),space(3),txt(subtitle(m),12,MUTED,false,1),space(5),
-    m.a?txt(m.a.content,13,INK,false,short?2:3):txt(m.status,12,MUTED,false,1)]),half);
+  var wp=flat(multi?warningRows(m,wide?(dense?10:8):short?(dense?5:3):dense?7:5,dense?(wide?14:12):wide?16:14,dense?14:wide?19:15,false,false):col([weatherHeader(m,wide?23:19,wide?28:24),space(3),txt(subtitle(m),12,MUTED,false,1)].concat(m.a?[space(5),txt(m.a.content,13,INK,false,short?2:3)]:[])),half);
   var ap=flat(aqiHero(m,wide?68:56,false,dense),half);
-  var children=[hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',16,INK,true,1),Spacer(),txt(m.preview?'模拟':m.status,10,MUTED,false,1)]),space(7),
+  var children=[hrow([txt(m.preview?'测试 · 非真实':'上海气象预警',16,INK,true,1)].concat(cardStatus(m)?[Spacer(),txt(cardStatus(m),10,MUTED,false,1)]:[])),space(7),
     Row({crossAxisAlignment:'start',children:m.primary==='weather'?[wp,gap(12),ap]:[ap,gap(12),wp]})];
   if(multi && m.list.length<=3 && !short) {
     children.push(space(6),txt(m.a.content,12,INK,false,2));
