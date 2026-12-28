@@ -1,4 +1,4 @@
-// Shanghai Weather Alert — Rootless v1.6.7 (based on Surge v3.8)
+// Shanghai Weather Alert — Rootless v1.6.8 (based on Surge v3.8)
 // Rootless 1.2.1+; see https://rootless.info/docs/liveactivity/
 // Keep Surge notifications running by default to avoid duplicate notifications.
 var PREVIEW = false;              // true = simulated warning, no real notification or state change
@@ -509,6 +509,16 @@ function writeActivity(state,err,preview,name,id) {
   }
   return false;
 }
+// Notifications still require two successful missing observations; the
+// realtime presentation follows the latest valid source snapshot instead.
+// Never treat a failed fetch as an empty snapshot.
+function activitySnapshot(state) {
+  var current={}, pending=state.missing||{};
+  Object.keys(state.active||{}).forEach(function(k){
+    if(!Object.prototype.hasOwnProperty.call(pending,k))current[k]=state.active[k];
+  });
+  return Object.assign({},state,{active:current});
+}
 function syncActivity(state, err, preview) {
   var name=preview?TEST_TITLE:TITLE;
   if(typeof LiveActivity==='undefined'){console.warn('灵动岛：此脚本环境未提供 LiveActivity');return;}
@@ -517,21 +527,30 @@ function syncActivity(state, err, preview) {
   var all=LiveActivity.all();
   var list=all.filter(function(x){return x.title===name&&(x.state==='active'||x.state==='stale');});
   console.log('灵动岛：已有活动 '+list.length+' 条');
-  if(!preview) {
-    all.filter(function(x){return x.title===TEST_TITLE&&(x.state==='active'||x.state==='stale');}).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
+  function dismiss(x,reason) {
+    try {
+      LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});
+      console.log('灵动岛：已请求立即结束 '+x.id+' · '+reason);
+    } catch(e) {console.warn('灵动岛：结束失败 '+x.id+' · '+String(e));}
   }
-  var m=viewModel(state,err,preview,Date.now());
-  console.log('灵动岛：目标预警 '+m.list.length+' 条；AQI '+(m.q===null?'未知':m.q)+'；天气接口 '+(err?'异常':'正常'));
+  if(!preview) {
+    all.filter(function(x){return x.title===TEST_TITLE&&(x.state==='active'||x.state==='stale');}).forEach(function(x){dismiss(x,'结束测试');});
+  }
+  if(err) {console.warn('灵动岛：天气接口异常，保留已有活动，不判定解除');return;}
+  var liveState=activitySnapshot(state),m=viewModel(liveState,err,preview,Date.now());
+  console.log('灵动岛：最新有效列表 '+m.list.length+' 条；解除待确认 '+Object.keys(state.missing||{}).length+' 条；AQI '+(m.q===null?'未知':m.q));
+  if(!m.weatherOK){console.warn('灵动岛：天气数据未确认有效，不更改活动');return;}
   if(!m.a && !m.abnormal) {
-    if(m.weatherOK && (!SHOW_AQI||m.cat))list.forEach(function(x){LiveActivity.end(x.id,{content:Text('暂无目标地区有效预警 · AQI 未超阈值'),dismissAfter:Duration.seconds(0)});});
-    console.log('灵动岛：未发现有效预警，AQI 未确认超阈值，不启动新活动');
+    // Unknown AQI is not a confirmed elevated reading. Do not keep a
+    // withdrawn weather alert visible merely because IQAir failed.
+    var reason=m.q===null?'最新预警列表无目标预警，AQI 无有效读数':'最新预警列表无目标预警，AQI 未超阈值';
+    list.forEach(function(x){dismiss(x,reason);});
+    console.log('灵动岛：'+reason+'，不保留实时活动（不等同官方解除通知）');
     return;
   }
-  // On a failed fetch, do not start or renew the stale timer of old information.
-  if(err) {console.warn('灵动岛：天气接口异常，保留已有活动，不刷新过期时间');return;}
   var id=list.length?list[0].id:null;
-  if(writeActivity(state,err,preview,name,id)&&list.length) {
-    list.slice(1).forEach(function(x){LiveActivity.end(x.id,{dismissAfter:Duration.seconds(0)});});
+  if(writeActivity(liveState,err,preview,name,id)&&list.length) {
+    list.slice(1).forEach(function(x){dismiss(x,'清理重复活动');});
   }
 }
 function run() {
@@ -554,20 +573,20 @@ function run() {
     console.log('原始 '+d.total+' 条，目标 '+Object.keys(d.active).length+' 条，变化 '+events.length+' 条');
   } catch(e) {err=true;state.missing={};console.warn('天气接口异常，不判定解除: '+e);}
   if(SHOW_AQI) {
-    // Widget processes have a short execution budget; refresh AQI no more than every 30 minutes.
-    if(!state.aqiChecked || (!state.aqiTime&&!state.aqiError) || (!state.forecastFetched&&!state.forecastError) || now-state.aqiChecked>=30*60000) {
-      state.aqiChecked=now;
-      try{
-        var reading=readAQI(now), q=reading.value, before=state.aqiAbove, above=q>100;
-        state.forecast=reading.forecast;state.forecastFetched=now;
-        state.forecastError=!reading.forecast.some(function(p){return p.value!==null;});
-        state.aqiError=q===null;
-        if(q!==null){
-          state.aqi=q;state.aqiTime=reading.time;state.aqiAbove=above;
-          if(above&&before!==true)send('上海美国 AQI '+q,'空气质量','上海 · IQAir 美国 AQI⁺');
-        }
-      }catch(e){state.aqiError=true;state.forecastError=true;console.warn('AQI: '+e);}
-    }
+    // Query IQAir on every scheduled script execution along with weather.
+    // The widget requests 10-minute refreshes; iOS decides actual timing.
+    state.aqiChecked=now;
+    try{
+      var reading=readAQI(now), q=reading.value, before=state.aqiAbove, above=q>100;
+      state.forecast=reading.forecast;state.forecastFetched=now;
+      state.forecastError=!reading.forecast.some(function(p){return p.value!==null;});
+      state.aqiError=q===null;
+      if(q!==null){
+        state.aqi=q;state.aqiTime=reading.time;state.aqiAbove=above;
+        if(above&&before!==true)send('上海美国 AQI '+q,'空气质量','上海 · IQAir 美国 AQI⁺');
+      }
+      console.log('IQAir：本次已查询，AQI '+(q===null?'未知':q)+'；预测 '+reading.forecast.filter(function(p){return p.value!==null;}).length+' 小时');
+    }catch(e){state.aqiError=true;state.forecastError=true;console.warn('AQI: '+e);}
   }
   Storage.set(KEY,state);
   if(!err)messageEvents(events);
@@ -575,4 +594,4 @@ function run() {
   Script.setWidget(display(state,err,false));
   Script.return({targetCount:alerts(state).length,weatherOK:!err,aqi:validAqi(state,now)?state.aqi:null});
 }
-if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions,syncActivity:syncActivity,activitySizeError:activitySizeError,writeActivity:writeActivity,chartTimeLabel:chartTimeLabel,warningColor:warningColor}; else run();
+if(typeof module!=='undefined' && typeof Http==='undefined')module.exports={parse:parse,advance:advance,alerts:alerts,symbolFor:symbolFor,weatherIcon:weatherIcon,aqiCategory:aqiCategory,viewModel:viewModel,parseIQAir:parseIQAir,parseForecast:parseForecast,forecastPoints:forecastPoints,forecastChart:forecastChart,display:display,activityOptions:activityOptions,syncActivity:syncActivity,activitySnapshot:activitySnapshot,activitySizeError:activitySizeError,writeActivity:writeActivity,chartTimeLabel:chartTimeLabel,warningColor:warningColor}; else run();
