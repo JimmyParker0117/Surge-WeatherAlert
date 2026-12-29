@@ -52,7 +52,7 @@ export async function refresh(){
   r.widget="已请求";writeRecord(r)
   try{Widget.reloadAll()}catch(e){r.widget="请求失败";writeRecord(r);console.error(String(e))}
   const q=validAqi(r,Date.now())?r.aqi:"未知"
-  const result="#"+r.count+" "+timeLabel(r.at)+" | "+(r.weatherError?(r.lastOK?"缓存预警 "+Object.keys(r.active).length+" 条（待确认）":"预警状态未知"):"预警 "+Object.keys(r.active).length+" 条")+" | AQI "+q+" | "+r.activity+" | 小组件"+r.widget
+  const result="#"+r.count+" "+timeLabel(r.at)+" | "+(r.weatherError?(r.lastOK?"缓存预警 "+Object.keys(r.active).length+" 条（待确认）":"预警状态未知"):"预警 "+Object.keys(r.active).length+" 条")+" | AQI "+q+" | 预报 "+r.forecast.filter(p=>p.value!==null&&p.time>Date.now()/1000).length+"小时"+(r.forecastError?"（异常）":"")+" | "+r.activity+" | 小组件"+r.widget
   console.log(result)
-  return result+(r.weatherError?"\n天气："+r.weatherError:"")+(r.aqiError?"\nIQAir："+r.aqiError:"")
+  return result+(r.weatherError?"\n天气："+r.weatherError:"")+(r.aqiError?"\nIQAir："+r.aqiError:"")+(r.forecastError&&!r.aqiError?"\nIQAir 预报："+r.forecastError:"")
 }
