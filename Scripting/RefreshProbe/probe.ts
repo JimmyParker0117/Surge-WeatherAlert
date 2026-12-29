@@ -2,14 +2,15 @@ import { LiveActivity, Widget, Script, Storage } from "scripting"
 import { ACTIVITY_NAME, TestActivity, type ProbeState } from "./live_activity"
 import { KEY, readRecord, type RecordState } from "./state"
 async function check(url:string,label:string,headers:Record<string,string>={}) {
-  const controller = new AbortController()
-  const timer = setTimeout(()=>controller.abort(),8000)
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
+    const controller = new AbortController()
+    timer = setTimeout(()=>controller.abort(),8000)
     const r = await fetch(url,{headers,signal:controller.signal})
     const body = await r.text()
     return label+" "+(r.ok&&body.length>0 ? "OK" : "HTTP "+r.status)
   } catch (e) { console.error(label,String(e)); return label+"失败" }
-  finally { clearTimeout(timer) }
+  finally { if(timer!==undefined)clearTimeout(timer) }
 }
 export async function runProbe(foreground:boolean):Promise<string> {
   const last=readRecord(), now=new Date()
@@ -22,8 +23,13 @@ export async function runProbe(foreground:boolean):Promise<string> {
   ])
   rec.weather=weather;rec.aqi=aqi
   const state:ProbeState={count:rec.count,time:rec.time,source:rec.source,weather,aqi,activity:"测试"}
+  let diagnostic=""
   try {
+    const enabled=await LiveActivity.areActivitiesEnabled()
+    diagnostic="实时活动权限："+String(enabled)
+    if(!enabled)throw Error("系统未允许 Scripting 实时活动")
     const all=await LiveActivity.getAllActivities()
+    diagnostic+="；现有活动："+all.length
     const own=rec.id?all.find(x=>x.id===rec.id&&(x.state==="active"||x.state==="stale")):undefined
     const activity=own?LiveActivity.from(own.id,ACTIVITY_NAME):null
     if(!foreground && (rec.shortcutRuns===2||rec.shortcutRuns>=4)){
@@ -37,17 +43,18 @@ export async function runProbe(foreground:boolean):Promise<string> {
       const before=new Set(all.map(x=>x.id))
       const fresh=TestActivity()
       const ok=await fresh.start(state,{staleDate:Date.now()+20*60000})
+      diagnostic+="；start 返回："+String(ok)
       if(ok){
         const ids=(await LiveActivity.getAllActivities()).filter(x=>!before.has(x.id)&&(x.state==="active"||x.state==="stale"))
         if(ids.length===1)rec.id=ids[0].id
         rec.activity=rec.id?"启动成功":"启动成功，ID 未确认"
       }else{rec.id=null;rec.activity="启动失败/受限"}
     }
-  }catch(e){rec.activity="活动失败";console.error("LiveActivity",String(e))}
+  }catch(e){rec.activity="活动失败";diagnostic+="；错误："+String(e);console.error("LiveActivity",String(e))}
   rec.widget="已请求"
   Storage.set(KEY,rec)
   try{Widget.reloadAll()}catch(e){rec.widget="请求失败";Storage.set(KEY,rec);console.error("Widget",String(e))}
   const result="#"+rec.count+" "+rec.time+" "+rec.source+" | "+weather+" · "+aqi+" | "+rec.activity+" | 小组件"+rec.widget
-  console.log(result)
-  return result
+  console.log(result,diagnostic)
+  return result+"\n\n"+diagnostic
 }
