@@ -154,17 +154,25 @@ function parseIQAir(html,now) {
   var section=String(html).match(/<h2\b[^>]*>(?:(?!<\/h2>)[\s\S])*?每小时预报(?:(?!<\/h2>)[\s\S])*?<\/h2>[\s\S]*?<table\b[^>]*>([\s\S]*?)<\/table>/i);
   if(!section||!/美国\s*AQI/i.test(html.slice(0,section.index)))throw Error('IQAir 美国 AQI 小时表未找到');
   var cells=section[1].match(/<td\b[^>]*>[\s\S]*?<\/td>/gi)||[];
-  var ticks=[],values=[],current=null;
+  var ticks=[],values=[],current=null,last=observed;
   cells.forEach(function(cell,i){
     var label=cell.match(/<p\b[^>]*class=["'][^"']*\bmax-w-12\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
     var q=cell.match(/<div\b[^>]*class=["'][^"']*\baqi-bg-[a-z-]+\b[^"']*["'][^>]*>\s*<p\b[^>]*>([\s\S]*?)<\/p>/i);
     var text=htmlText(label&&label[1]), val=htmlText(q&&q[1]);
     var v=/^\d{1,4}$/.test(val)?Number(val):null;
     if(i===0&&text==='现在'){current=v;return;}
-    var t=observed+i*3600;
-    // The published table has one cell per hour, including its "now" cell.
-    // Verify each time label before assigning the value; a changed layout cannot silently shift it.
-    if(i>0&&text===timeLabel(t*1000)){ticks.push(t);values.push(v);}
+    // IQAir's observation can lag behind its forecast clock. Resolve each
+    // published local hour in chronological order, rather than using cell index.
+    // Preserve omitted hours as null, including around midnight/year rollover.
+    if(i===0)return;
+    var clock=text.match(/^(\d{1,2}):00$/);
+    if(!clock||+clock[1]>23)return;
+    var previousHour=new Date((last+8*3600)*1000).getUTCHours();
+    var step=(+clock[1]-previousHour+24)%24;
+    // A duplicate, reversal or large unexplained jump is not a safe timestamp.
+    if(step<1||step>(ticks.length?6:4))return;
+    var t=last+step*3600;
+    last=t;ticks.push(t);values.push(v);
   });
   if(!cells.length||!cells[0].includes('现在'))throw Error('IQAir 当前小时缺失');
   return {value:current,time:observed,forecast:parseForecast({time:ticks,us_aqi:values},now)};
