@@ -1,4 +1,4 @@
-import { Storage } from "scripting"
+// Storage is an injected global in Scripting.
 import type { ProbeState } from "./live_activity"
 export const KEY = "refresh-probe-v1"
 export type RecordState = ProbeState & { id: string | null; shortcutRuns: number; widget: string; at: number }
