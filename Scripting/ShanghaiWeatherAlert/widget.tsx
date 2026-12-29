@@ -1,81 +1,121 @@
-import {Widget,VStack,HStack,Text,Image,Spacer,Rectangle} from "scripting"
+import {Widget,Script,VStack,HStack,Text,Image,Spacer,Rectangle} from "scripting"
 import {readRecord} from "./state"
-import {viewModel,aqiCategory,chartTimeLabel,symbolFor,COLORS} from "./core"
-const r=readRecord(),v=viewModel(r,r.weatherError,false,Date.now())
-const family=Widget.family
-const small=family==="systemSmall",medium=family==="systemMedium",large=family==="systemLarge"
-const width=Widget.displaySize.width
+import {viewModel,aqiCategory,chartTimeLabel,symbolFor,COLORS,timeLabel} from "./core"
+import {plan} from "./layout"
+const r=readRecord(), v=viewModel(r,r.weatherError,false,Date.now())
+const family=Widget.family, n=v.list.length
+const p=plan(family,Widget.displaySize.width,Widget.displaySize.height,n,v.weatherOK)
 const numberColor=v.cat?.color||"secondary"
-function Warning({a,size=13}:{a:any,size?:number}){
+const smallStatus=v.cat?.rank===2?"敏感人群":v.cat?.rank===4?"很不健康":v.cat?.label||"暂无数据"
+function Icon({spec,color,size}:{spec:any,color:any,size:number}){
+  return Array.isArray(spec)?<HStack spacing={0} frame={{width:size,height:size}}>{spec.map((name,i)=><Image key={i} systemName={name} resizable scaleToFit frame={{width:size/2,height:size}} foregroundStyle={color}/>)}</HStack>:<Image systemName={spec} resizable scaleToFit frame={{width:size,height:size}} foregroundStyle={color}/>
+}
+function Warning({a,size=13,width}:{a:any,size?:number,width?:number}){
   const color=a.level==="白色"?{light:"#666666",dark:"#FFFFFF"}:COLORS[a.level]||"primary"
-  const spec=symbolFor(a.type)
-  return <HStack spacing={4} alignment="center">
-    <Image systemName={Array.isArray(spec)?spec[0]:spec} resizable frame={{width:size+2,height:size+2}} foregroundStyle={color}/>
-    <Text font={size} fontWeight="semibold" foregroundStyle={color} lineLimit={1}>{a.area==="宝山区"?"宝山":"上海"} {a.type}{a.level.replace("色","")}</Text>
+  const spec=symbolFor(a.type),area=a.area==="宝山区"?"宝山":"上海"
+  // Keep the icon and severity visible; avoid scaling a long type beyond available width.
+  const label=area+" "+a.type+a.level.replace("色","")
+  return <HStack spacing={4} alignment="center" frame={width?{width,alignment:"leading"}:{maxWidth:"infinity",alignment:"leading"}}>
+    <Icon spec={spec} color={color} size={size+2}/>
+    <Text font={size} fontWeight="semibold" foregroundStyle={color} lineLimit={1}>{label}</Text>
   </HStack>
 }
-function Warnings({max,size}:{max:number,size:number}){
-  return <VStack alignment="leading" spacing={3}>
-    {v.list.slice(0,max).map((a,i)=><Warning key={i} a={a} size={size}/>)}
-    {v.list.length>max?<Text font={10} foregroundStyle="secondary">另 {v.list.length-max} 条</Text>:null}
-    {!v.weatherOK?<Text font={10} foregroundStyle="secondary">预警获取异常</Text>:null}
+function Warnings({rows=p.rowN,size=p.warningFont,width,showUnknown=true}:{rows?:number,size?:number,width?:number,showUnknown?:boolean}){
+  return <VStack alignment="leading" spacing={2}>
+    {v.list.slice(0,rows).map((a,i)=><Warning key={i} a={a} size={size} width={width}/>)}
+    {n>rows?<Text font={10} foregroundStyle="secondary">另 {n-rows} 条预警</Text>:null}
+    {showUnknown&&!v.weatherOK?<Text font={10} foregroundStyle="secondary" lineLimit={1}>{n?"预警待核实":"预警状态未知"}</Text>:null}
   </VStack>
 }
-function Air({size,label=true}:{size:number,label?:boolean}){
-  return <VStack alignment="leading" spacing={1}>
-    {label?<Text font={12} fontWeight="medium" foregroundStyle="secondary">上海 · AQI</Text>:null}
-    <HStack alignment="center" spacing={6}>
-      <Text font={size} fontWeight="bold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text>
-      <VStack alignment="leading" spacing={2}>
-        {!label?<Text font={10} foregroundStyle="secondary">AQI</Text>:null}
-        <Text font={11} fontWeight="medium" foregroundStyle={numberColor} lineLimit={2}>{v.cat?.label||"暂无数据"}</Text>
-      </VStack>
+function Air({size,label=true,side=false,available=p.innerW}:{size:number,label?:boolean,side?:boolean,available?:number}){
+  const q=v.q===null?"—":String(v.q)
+  const fs=Math.min(size,Math.floor((available-(side?38:0))/Math.max(1,q.length*.64)))
+  const canSide=side&&q.length*fs*.64+40<=available
+  return <VStack alignment="leading" spacing={2}>
+    {label?<Text font={11} fontWeight="medium" foregroundStyle="secondary" lineLimit={1}>上海 · AQI</Text>:null}
+    <HStack alignment="center" spacing={5}>
+      <Text font={fs} fontWeight="bold" foregroundStyle={numberColor} lineLimit={1} layoutPriority={1}>{q}</Text>
+      {canSide?<VStack alignment="leading" spacing={1}>{!label?<Text font={9} foregroundStyle="secondary">AQI</Text>:null}<Text font={10} foregroundStyle={numberColor} lineLimit={1}>{smallStatus}</Text></VStack>:null}
+      <Spacer minLength={0}/>
+    </HStack>
+    {!canSide?<Text font={11} fontWeight="medium" foregroundStyle={numberColor} lineLimit={1}>{label?"":"AQI · "}{p.small||p.medium?smallStatus:v.cat?.label||"暂无数据"}</Text>:null}
+  </VStack>
+}
+function Chart({count,height,width,compact=false}:{count:number,height:number,width:number,compact?:boolean}){
+  const pts=v.forecast.slice(0,count), vals=pts.map(x=>x.value).filter(x=>Number.isInteger(x))
+  if(!vals.length)return <Text font={10} foregroundStyle="secondary" lineLimit={1}>IQAir 预报暂无数据</Text>
+  const peak=Math.max(...vals),scale=Math.max(50,peak),g=count>=24?1:2
+  const bw=Math.max(1,(width-(count-1)*g)/count)
+  const ticks=[...new Set(count<=12?[0,Math.floor((pts.length-1)/2),pts.length-1]:[0,Math.floor((pts.length-1)/3),Math.floor((pts.length-1)*2/3),pts.length-1])]
+  const labelSize=width<150?9:10
+  return <VStack alignment="leading" spacing={3} frame={{width,alignment:"leading"}}>
+    {!compact?<HStack spacing={2}>
+      <Text font={10} fontWeight="medium" foregroundStyle="secondary" lineLimit={1}>{width<155?"未来 "+count+"h":"未来 "+count+"h · IQAir"}</Text>
+      <Spacer minLength={0}/>
+      <Text font={10} fontWeight="semibold" foregroundStyle={aqiCategory(peak)?.color} lineLimit={1}>峰值 {peak}</Text>
+    </HStack>:null}
+    <HStack spacing={g} alignment="bottom" frame={{height,alignment:"bottom"}}>
+      {pts.map((x,i)=><Rectangle key={i} foregroundStyle={x.value===null?"#8E8E9333":aqiCategory(x.value)?.color||"secondary"} frame={{width:bw,height:x.value===null?2:Math.max(3,Math.round(height*x.value/scale))}} clipShape={{type:"rect",cornerRadius:Math.min(3,bw/3)}}/>)}
+    </HStack>
+    <HStack spacing={0}>
+      {ticks.map((i,j)=><Text key={i} font={labelSize} foregroundStyle="secondary" lineLimit={1} frame={{maxWidth:"infinity",alignment:j===0?"leading":j===ticks.length-1?"trailing":"center"}}>{chartTimeLabel(pts[i].time,0,true)}</Text>)}
     </HStack>
   </VStack>
 }
-function Chart({count,height,compact=false}:{count:number,height:number,compact?:boolean}){
-  const pts=v.forecast.slice(0,count),vals=pts.map(p=>p.value).filter(n=>n!==null)
-  if(!vals.length)return <Text font={10} foregroundStyle="secondary">IQAir 预报暂无数据</Text>
-  const peak=Math.max(...vals),scale=Math.max(100,peak),barWidth=Math.max(2,Math.floor((width-34-(count-1)*2)/count))
-  let tickIndexes=count<=6?[0,Math.floor((pts.length-1)/2),pts.length-1]:[0,Math.floor((pts.length-1)/3),Math.floor((pts.length-1)*2/3),pts.length-1]
-  tickIndexes=[...new Set(tickIndexes)]
-  return <VStack alignment="leading" spacing={3}>
-    {!compact?<HStack><Text font={11} fontWeight="medium" foregroundStyle="secondary">未来 {count}h · IQAir</Text><Spacer/><Text font={11} fontWeight="semibold" foregroundStyle={aqiCategory(peak)?.color}>峰值 {peak}</Text></HStack>:null}
-    <HStack spacing={2} alignment="bottom">
-      {pts.map((p,i)=><Rectangle key={i} foregroundStyle={p.value===null?"#8E8E9333":aqiCategory(p.value)?.color||"secondary"} frame={{width:barWidth,height:p.value===null?2:Math.max(4,Math.round(height*p.value/scale))}}/>)}
-    </HStack>
-    <HStack spacing={0}>{tickIndexes.map((i,j)=><HStack key={i} spacing={0}>{j>0?<Spacer/>:null}<Text font={9} foregroundStyle="secondary">{chartTimeLabel(pts[i].time,0,true)}</Text></HStack>)}</HStack>
-  </VStack>
-}
-function Footer(){return <Text font={10} foregroundStyle="secondary">{r.at?"查询 "+chartTimeLabel(Math.floor(r.at/1000),0,true):"请先运行脚本"}</Text>}
+function Footer(){return <Text font={10} foregroundStyle="secondary" lineLimit={1}>{r.at?"更新 "+chartTimeLabel(Math.floor(r.at/1000),0,true):"请先运行脚本"}</Text>}
 function Small(){
-  const many=v.list.length>=2
-  return <VStack alignment="leading" spacing={4} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}}>
-    {v.list.length||!v.weatherOK?<Warnings max={3} size={many?11:14}/>:null}
-    <Air size={many?29:42} label={!many}/>
+  return <VStack alignment="leading" spacing={p.gap}>
+    {n||!v.weatherOK?<Warnings/>:null}
+    <Air size={p.airSize} label={n===0} side available={p.innerW}/>
     <Spacer minLength={0}/>
-    {v.list.length<3?<Chart count={6} height={many?15:26} compact={many}/>:null}
+    {p.chart?<Chart count={6} height={p.forecastH} width={p.innerW} compact={p.compact}/>:null}
     {!r.at?<Footer/>:null}
   </VStack>
 }
-function Medium(){return <VStack alignment="leading" spacing={5}>
-  <HStack alignment="center" spacing={12}>
-    {v.list.length||!v.weatherOK?<VStack frame={{maxWidth:"infinity",alignment:"leading"}}><Warnings max={4} size={13}/></VStack>:null}
-    <VStack frame={{maxWidth:"infinity",alignment:"leading"}}><Air size={40} label={v.list.length<3}/></VStack>
+function Medium(){
+  return <HStack alignment="center" spacing={p.gap}>
+    <VStack alignment="leading" spacing={4} frame={{width:p.left,alignment:"leading"}}>
+      {n||!v.weatherOK?<Warnings rows={p.rowN} width={p.left}/>:null}
+      <Air size={p.airSize} label={n===0} side={n>0} available={p.left}/>
+    </VStack>
+    <VStack alignment="leading" spacing={5} frame={{width:p.right,alignment:"leading"}}>
+      <Chart count={12} height={p.forecastH} width={p.right}/>
+      <Footer/>
+    </VStack>
   </HStack>
-  <Spacer minLength={0}/>
-  <Chart count={12} height={25} compact={v.list.length>2}/>
-</VStack>}
-function Large(){return <VStack alignment="leading" spacing={10} frame={{maxWidth:"infinity",maxHeight:"infinity",alignment:"topLeading"}}>
-  {v.list.length||!v.weatherOK?<Warnings max={large?5:8} size={16}/>:null}
-  <Air size={large?60:68} label={v.list.length<4}/>
-  <Spacer minLength={0}/>
-  <Chart count={large?24:48} height={large?65:100}/>
-  <Footer/>
-</VStack>}
-function Accessory(){return <VStack spacing={2}>
-  {v.list.length?<Warning a={v.list[0]} size={11}/>:null}
-  <Text font={19} fontWeight="semibold" foregroundStyle={numberColor}>{v.q===null?"AQI —":"AQI "+v.q}</Text>
-  {!v.weatherOK?<Text font={9}>预警待核实</Text>:null}
-</VStack>}
-Widget.present(family.startsWith("accessory")?<Accessory/>:small?<Small/>:medium?<Medium/>:<Large/>)
+}
+function Big(){
+  const warningW=Math.floor((p.innerW-p.gap)*.56),airW=p.innerW-p.gap-warningW
+  // The wide extra-large variant can comfortably fit a wider warning column.
+  return <VStack alignment="leading" spacing={p.gap}>
+    {n||!v.weatherOK?<HStack alignment="center" spacing={p.gap}>
+      <VStack alignment="leading" frame={{width:warningW,alignment:"leading"}}><Warnings width={warningW}/></VStack>
+      <VStack alignment="leading" frame={{width:airW,alignment:"leading"}}><Air size={p.airSize} available={airW}/></VStack>
+    </HStack>:<Air size={p.airSize} available={p.innerW}/>}
+    <Spacer minLength={0}/>
+    <Chart count={p.count} height={p.forecastH} width={p.innerW}/>
+    <Footer/>
+  </VStack>
+}
+function Accessory(){
+  const a=v.list[0]
+  if(family==="accessoryInline")return <Text lineLimit={1}>{a?(a.area==="宝山区"?"宝山":"上海")+a.type+a.level+"预警":v.q===null?"AQI 暂无数据":"上海 AQI "+v.q}{n>1?" +"+(n-1):""}</Text>
+  if(family==="accessoryCircular")return <VStack alignment="center" spacing={1}>
+    {a?<Icon spec={symbolFor(a.type)} color={COLORS[a.level]||"primary"} size={16}/>:null}
+    <Text font={a?17:23} fontWeight="semibold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text>
+    {!a?<Text font={9}>AQI</Text>:n>1?<Text font={9}>+{n-1}</Text>:null}
+  </VStack>
+  return <VStack alignment="leading" spacing={2} padding={{horizontal:3,vertical:2}}>
+    {a?<Warning a={a} size={11}/>:null}
+    <HStack spacing={4}><Text font={20} fontWeight="semibold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text><Text font={10} foregroundStyle="secondary">AQI</Text>{n>1?<Text font={10}>+{n-1}条</Text>:null}</HStack>
+    {!v.weatherOK?<Text font={9} lineLimit={1}>预警待核实</Text>:null}
+  </VStack>
+}
+const view=family.startsWith("accessory")?<Accessory/>:
+  <VStack alignment="center" spacing={0} padding={p.pad}>
+    <VStack alignment="leading" spacing={0} frame={{width:p.innerW,height:p.innerH,alignment:p.medium?"center":"topLeading"}}>
+      {p.small?<Small/>:p.medium?<Medium/>:<Big/>}
+    </VStack>
+  </VStack>
+Widget.present(view,{policy:"after",date:new Date(Date.now()+10*60000)})
+Script.exit()
