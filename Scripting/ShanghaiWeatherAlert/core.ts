@@ -74,8 +74,18 @@ function symbolFor(type) {
 function parse(body) {
   var s = String(body).trim().replace(/^\uFEFF/, '');
   var m = s.match(/^alarm_callback\s*\(([\s\S]*)\)\s*;?$/);
-  var d = JSON.parse(m ? m[1] : s);
-  if (!d || typeof d !== 'object' || Array.isArray(d)) throw Error('接口格式异常');
+  var d;
+  function describe(value) {
+    var shape = value === null ? 'null' : Array.isArray(value) ? '数组('+value.length+'项)' : typeof value;
+    var excerpt = s.replace(/\s+/g,' ').slice(0,100);
+    return '接口格式异常：'+shape+'；响应 '+s.length+' 字符；开头 '+excerpt;
+  }
+  try { d=JSON.parse(m ? m[1] : s); }
+  catch(e) { throw Error('接口 JSON 解析失败；响应 '+s.length+' 字符；开头 '+s.replace(/\s+/g,' ').slice(0,100)); }
+  // A valid, explicitly empty JSON list may represent the no-warning snapshot.
+  // Never interpret null, strings, malformed JSON or nonempty unknown arrays as all-clear.
+  if (Array.isArray(d) && d.length===0) return {total:0,active:{}};
+  if (!d || typeof d !== 'object' || Array.isArray(d)) throw Error(describe(d));
   var active = {};
   Object.keys(d).forEach(function(k) {
     var v = d[k];
