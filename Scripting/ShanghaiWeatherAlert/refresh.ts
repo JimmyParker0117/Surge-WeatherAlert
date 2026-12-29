@@ -1,0 +1,58 @@
+import {LiveActivity,Widget} from "scripting"
+import {parse,parseIQAir,validAqi,timeLabel} from "./core"
+import {readRecord,writeRecord,activityDecision} from "./state"
+import {ACTIVITY_NAME,WeatherActivity} from "./live_activity"
+const WEATHER="https://d1.weather.com.cn/shweather/alarm.json"
+const IQAIR="https://www.iqair.cn/cn/air-quality/china/shanghai/shanghai"
+async function fetchText(url:string,headers:Record<string,string>){
+  const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000)
+  try{const r=await fetch(url,{headers,signal:c.signal});if(!r.ok)throw Error("HTTP "+r.status);const b=await r.text();if(!b.trim())throw Error("空响应");return b}
+  finally{clearTimeout(timer)}
+}
+export async function refresh(){
+  const r=readRecord(),now=Date.now(),oldAbnormal=r.aqi!==null&&r.aqi>100
+  r.at=now;r.count++
+  const results=await Promise.allSettled([
+    fetchText(WEATHER+"?callback=alarm_callback&_="+now,{"Referer":"https://sh.weather.com.cn/","Cache-Control":"no-cache"}).then(parse),
+    fetchText(IQAIR,{"Accept":"text/html","Accept-Language":"zh-CN,zh;q=0.9"}).then(b=>parseIQAir(b,Date.now()))
+  ])
+  const [weather,air]=results
+  if(weather.status==="fulfilled"){r.active=weather.value.active;r.lastOK=Date.now();r.weatherError=""}
+  else{r.weatherError=String(weather.reason);console.error(r.weatherError)}
+  if(air.status==="fulfilled"){
+    const a=air.value;r.aqi=a.value;r.aqiTime=a.time;r.aqiError=Number.isInteger(a.value)?"":"当前 AQI 缺失";
+    r.forecast=a.forecast;r.forecastFetched=Date.now();r.forecastError=a.forecast.some(p=>p.value!==null)?"":"预报缺失"
+  }else{r.aqiError=String(air.reason);r.forecastError=r.aqiError;console.error(r.aqiError)}
+  writeRecord(r)
+  const d=activityDecision(r,Date.now())
+  try{
+    const all=await LiveActivity.getAllActivities()
+    const ids=all.filter(x=>x.state==="active"||x.state==="stale")
+    const own=r.id?ids.find(x=>x.id===r.id):undefined
+    if(r.untracked&&ids.length===0)r.untracked=false
+    const activity=own?await LiveActivity.from(own.id,ACTIVITY_NAME):null
+    if(own&&!activity)throw Error("无法恢复实时活动")
+    if(!own)r.id=null
+    if(d.show){
+      if(activity){await activity.update(d.state,{staleDate:Date.now()+20*60000});r.activity="已更新"}
+      else{
+        if(r.untracked)throw Error("上次活动 ID 未确认；请先移除旧活动")
+        if(!await LiveActivity.areActivitiesEnabled())throw Error("实时活动未授权")
+        const before=new Set(all.map(x=>x.id))
+        const fresh=WeatherActivity()
+        const ok=await fresh.start(d.state,{staleDate:Date.now()+20*60000})
+        if(!ok)throw Error("启动受限")
+        const added=(await LiveActivity.getAllActivities()).filter(x=>!before.has(x.id)&&(x.state==="active"||x.state==="stale"))
+        if(added.length===1){r.id=added[0].id;r.activity="已启动"}else{r.untracked=true;r.activity="已启动，ID 待确认"}
+      }
+    }else if(r.weatherError||(r.aqiError&&oldAbnormal)){r.activity="数据异常，暂不判定解除"}
+    else if(activity){await activity.end(d.state,{dismissTimeInterval:0});r.id=null;r.activity="已结束"}
+    else{r.activity="无需显示"}
+  }catch(e){r.activity="活动异常："+String(e);console.error(r.activity)}
+  r.widget="已请求";writeRecord(r)
+  try{Widget.reloadAll()}catch(e){r.widget="请求失败";writeRecord(r);console.error(String(e))}
+  const q=validAqi(r,Date.now())?r.aqi:"未知"
+  const result="#"+r.count+" "+timeLabel(r.at)+" | 预警 "+Object.keys(r.active).length+" 条"+(r.weatherError?"（获取异常）":"")+" | AQI "+q+" | "+r.activity+" | 小组件"+r.widget
+  console.log(result)
+  return result+(r.weatherError?"\n天气："+r.weatherError:"")+(r.aqiError?"\nIQAir："+r.aqiError:"")
+}
