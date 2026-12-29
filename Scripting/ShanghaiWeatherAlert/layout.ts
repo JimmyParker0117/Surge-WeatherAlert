@@ -4,7 +4,8 @@ export function plan(family:string,rawW:number,rawH:number,n:number,weatherOK:bo
   const small=family==="systemSmall",medium=family==="systemMedium",extra=family.startsWith("systemExtraLarge");
   const fallback=small?[155,155]:medium?[329,155]:extra?(family.includes("Portrait")?[300,628]:[628,300]):[329,345];
   const w=Number.isFinite(rawW)&&rawW>0?rawW:fallback[0],h=Number.isFinite(rawH)&&rawH>0?rawH:fallback[1];
-  const pad=small?12:medium?14:18;
+  // HIG: 16pt for normal widgets; dense small widgets use tighter margins.
+  const pad=small&&(w<155||n>0||!weatherOK)?12:16;
   // Reserve another 4pt for native rounding/measurement differences.
   const innerW=Math.max(40,Math.floor(w-2*pad-4)),innerH=Math.max(40,Math.floor(h-2*pad-4));
   const gap=medium?12:small?4:14;
@@ -16,8 +17,8 @@ export function plan(family:string,rawW:number,rawH:number,n:number,weatherOK:bo
   const rowN=small?(n>=4?2:Math.min(n,3)):medium?Math.min(n,innerH<115?2:3):Math.min(n,extra?10:6,Math.max(2,Math.floor((innerH-baseForecastH-80)/(warningFont+5))));
   const over=n>rowN;
   const airSize=small?Math.min(n>=3?29:n===2?34:n===1?37:43,innerH<120?35:43):medium?(n>=2?30:42):extra?67:57;
-  const compact=small&&(n>=2||!weatherOK||innerH<130);
-  const forecastH=small?Math.min(baseForecastH,innerH<120?19:baseForecastH):baseForecastH;
+  const compact=small&&(n>=1||!weatherOK||innerH<130);
+  const forecastH=small?Math.min(baseForecastH,innerH<120?16:baseForecastH):baseForecastH;
   // Very narrow small widgets need to omit forecast entirely before losing a warning.
   const chart=!(small&&(n>=4||(n>=3&&innerH<123)||(!weatherOK&&n>=2&&innerH<125)));
   return {small,medium,extra,w,h,pad,innerW,innerH,gap,left,right,count,barGap,barWidth,rowN,over,warningFont,airSize,forecastH,chart,compact};
