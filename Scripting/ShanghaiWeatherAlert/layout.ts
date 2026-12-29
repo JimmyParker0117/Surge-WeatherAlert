@@ -10,8 +10,8 @@ export function plan(family:string,rawW:number,rawH:number,n:number,weatherOK:bo
   const innerW=Math.max(40,Math.floor(w-2*pad-4)),innerH=Math.max(40,Math.floor(h-2*pad-4));
   const gap=medium?12:small?4:14;
   const left=medium?Math.floor((innerW-gap)*0.46):innerW,right=medium?innerW-gap-left:innerW;
-  const count=small?6:medium?12:extra?48:24;
-  const barGap=count>=24?1:2,barWidth=Math.max(1,(right-(count-1)*barGap)/count);
+  const count=small?12:medium?12:extra?48:24;
+  const barGap=small||count>=24?1:2,barWidth=Math.max(1,(right-(count-1)*barGap)/count);
   const warningFont=small?(n>=2?11:13):medium?12:extra?16:14;
   const baseForecastH=small?(n>=3?12:n===2?18:n===1?23:32):medium?43:extra?Math.min(120,Math.floor(innerH*.30)):Math.min(74,Math.floor(innerH*.25));
   const rowN=small?(n>=4?2:Math.min(n,3)):medium?Math.min(n,innerH<115?2:3):Math.min(n,extra?10:6,Math.max(2,Math.floor((innerH-baseForecastH-80)/(warningFont+5))));
