@@ -34,8 +34,8 @@ function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
     {showQ?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Air q={s.q} large={large}/></VStack>:null}
   </HStack>
 }
-// Expanded island: side-by-side for AQI-only; full-width forecast below warnings.
-function Trend({s,compact=false,side=false}:{s:ActivityState,compact?:boolean,side?:boolean}){
+// Shared detail layout: expanded island and Lock Screen Live Activity.
+function Trend({s,compact=false,side=false,lock=false}:{s:ActivityState,compact?:boolean,side?:boolean,lock?:boolean}){
   const points=(s.f||[]).slice(0,12),valid=points.filter(p=>p.value!==null)
   if(!valid.length)return <Text font={11} foregroundStyle="secondary">AQI 预报暂无数据</Text>
   const width=side?192:236,gap=side?2:3,barW=(width-11*gap)/12
@@ -44,7 +44,7 @@ function Trend({s,compact=false,side=false}:{s:ActivityState,compact?:boolean,si
   return <VStack spacing={3} alignment="center" frame={{width,alignment:"center"}}>
     {!compact?<HStack spacing={0} frame={{width}}>
       <Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"leading"}}>未来 12h · IQAir</Text>
-      <Text font={11} foregroundStyle={labelTint(aqiCategory(peak)?.color,true)} fontWeight="medium">峰值 {peak}</Text>
+      <Text font={11} foregroundStyle={labelTint(aqiCategory(peak)?.color,!lock)} fontWeight="medium">峰值 {peak}</Text>
     </HStack>:null}
     <HStack spacing={gap} alignment="bottom" frame={{height,alignment:"bottom"}}>
       {points.map((p,i)=><Rectangle key={i} foregroundStyle={p.value===null?"#666666":aqiCategory(p.value)?.color||"secondary"} frame={{width:barW,height:p.value===null?2:Math.max(3,Math.round(height*p.value/max))}} accessibilityLabel={chartTimeLabel(p.time,0,true)+" AQI "+(p.value===null?"暂无数据":p.value)} clipShape={{type:"rect",cornerRadius:3}}/>)}
@@ -54,23 +54,23 @@ function Trend({s,compact=false,side=false}:{s:ActivityState,compact?:boolean,si
     </HStack>
   </VStack>
 }
-function Expanded({s}:{s:ActivityState}){
-  if(s.q===null)return <Content s={s}/>
+function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
+  if(s.q===null)return <Content s={s} large={lock}/>
   if(!s.n){
-    const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,true)
+    const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
     const status=cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||""
-    return <HStack alignment="center" spacing={12} padding={{horizontal:8,vertical:4}}>
+    return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:8,vertical:lock?10:4}}>
       <VStack alignment="center" spacing={1} frame={{width:64,alignment:"center"}}>
         <Text font={13} foregroundStyle="secondary" fontWeight="regular">AQI</Text>
         <Text font={String(q).length>=4?25:32} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
         <Text font={11} foregroundStyle={color} lineLimit={1}>{status}</Text>
       </VStack>
-      <Trend s={s} side/>
+      <Trend s={s} side lock={lock}/>
     </HStack>
   }
-  return <VStack alignment="center" spacing={2}>
-    <Content s={s}/>
-    <Trend s={s} compact={s.n>=2}/>
+  return <VStack alignment="center" spacing={2} padding={{bottom:lock?10:2}}>
+    <Content s={s} large={lock}/>
+    <Trend s={s} compact={s.n>=2} lock={lock}/>
   </VStack>
 }
 export const WeatherActivity=LiveActivity.register<ActivityState>(ACTIVITY_NAME,s=>{
@@ -78,10 +78,10 @@ export const WeatherActivity=LiveActivity.register<ActivityState>(ACTIVITY_NAME,
   const icon=w?<SymbolIcon type={w.t} color={tint(w.l)} size={COMPACT_ICON}/>:<CompactText value="AQI" color={ac}/>
   // One short label only; longer warning types are represented by their symbol plus count.
   const warningLabel=w?(s.n>1?String(s.n)+"条":w.t.length<=2?w.t:"1条"):""
-  return <LiveActivityUI content={<Content s={s} large/>}
+  return <LiveActivityUI content={<Detail s={s} lock/>}
     compactLeading={icon}
     compactTrailing={abnormal?<CompactText value={String(q)} color={ac} label={"AQI "+q+"，"+(aqiCategory(q)?.label||"")}/>:w?<CompactText value={warningLabel} color={tint(w.l)}/>:<EmptyView/>}
     minimal={w?<SymbolIcon type={w.t} color={tint(w.l)} size={COMPACT_ICON}/>:abnormal?<CompactText value={String(q)} color={ac}/>:<EmptyView/>}>
-    <LiveActivityUIExpandedBottom><Expanded s={s}/></LiveActivityUIExpandedBottom>
+    <LiveActivityUIExpandedBottom><Detail s={s}/></LiveActivityUIExpandedBottom>
   </LiveActivityUI>
 })
