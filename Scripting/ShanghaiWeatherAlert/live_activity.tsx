@@ -29,7 +29,8 @@ function Air({q,large=false}:{q:number|null,large?:boolean}){
 }
 function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
   const showW=s.n>0,showQ=s.q!==null
-  return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:large?8:4,vertical:large?10:5}}>
+  // Expanded island is in the native bottom safe region; do not add a second top inset.
+  return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:large?"center":"top"}} padding={large?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:0}}>
     {showW?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Warnings s={s} large={large}/></VStack>:null}
     {showQ?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Air q={s.q} large={large}/></VStack>:null}
   </HStack>
@@ -62,7 +63,7 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
   if(!s.n){
     const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
     const status=cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||""
-    return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:lock?8:4,vertical:lock?10:4}}>
+    return <HStack alignment={lock?"center":"top"} spacing={12} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:4}}>
       <VStack alignment="center" spacing={1} frame={{width:72,alignment:"center"}}>
         <Text font={13} foregroundStyle="secondary" fontWeight="regular">AQI</Text>
         <Text font={String(q).length>=4?27:36} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
@@ -71,7 +72,7 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
       <Trend s={s} side lock={lock}/>
     </HStack>
   }
-  return <VStack alignment="center" spacing={2} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:lock?8:4,bottom:lock?10:2}}>
+  return <VStack alignment="center" spacing={2} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,bottom:10}:{horizontal:4,top:0,bottom:2}}>
     <Content s={s} large={lock}/>
     <Trend s={s} compact={s.n>=2} lock={lock}/>
   </VStack>
