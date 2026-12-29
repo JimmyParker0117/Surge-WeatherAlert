@@ -1,4 +1,4 @@
-import { LiveActivity, Widget, Script, Storage } from "scripting"
+import { LiveActivity, Widget, Script } from "scripting"
 import { ACTIVITY_NAME, TestActivity, type ProbeState } from "./live_activity"
 import { KEY, readRecord, type RecordState } from "./state"
 async function check(url:string,label:string,headers:Record<string,string>={}) {
