@@ -1,0 +1,4 @@
+#!name=天气预警·15分钟刷新触发
+#!desc=每15分钟发送静音自动消失的触发通知，供iOS 27快捷指令运行Scripting。独立于原有气象预警模块。
+[Script]
+WeatherAlertRefreshTrigger = type=cron,cronexp="*/15 * * * *",wake-system=true,script-path=https://raw.githubusercontent.com/JimmyParker0117/Surge-WeatherAlert/main/Scripting/RefreshTrigger/WeatherRefreshTrigger.js,timeout=10
