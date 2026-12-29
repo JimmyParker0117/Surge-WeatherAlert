@@ -1,7 +1,7 @@
-import {LiveActivity,LiveActivityUI,LiveActivityUIExpandedBottom,HStack,VStack,Text,Image,EmptyView} from "scripting"
-import {symbolFor,COLORS,aqiCategory} from "./core"
+import {LiveActivity,LiveActivityUI,LiveActivityUIExpandedBottom,HStack,VStack,Text,Image,EmptyView,Rectangle} from "scripting"
+import {symbolFor,COLORS,aqiCategory,chartTimeLabel} from "./core"
 export const ACTIVITY_NAME="ShanghaiWeatherAlertScripting"
-export type ActivityState={w:{a:string,t:string,l:string}[],n:number,q:number|null,stale:boolean}
+export type ActivityState={w:{a:string,t:string,l:string}[],n:number,q:number|null,stale:boolean,f?:{time:number,value:number|null}[]}
 function tint(l:string){return COLORS[l]||"#FFFFFF"}
 function SymbolIcon({type,color,size}:{type:string,color:string,size:number}){
   const spec=symbolFor(type)
@@ -31,6 +31,36 @@ function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
     {showQ?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Air q={s.q} large={large}/></VStack>:null}
   </HStack>
 }
+// Only the expanded island receives a forecast chart. Keep contentState to six points.
+function Trend({s,side=false,compact=false}:{s:ActivityState,side?:boolean,compact?:boolean}){
+  const points=(s.f||[]).slice(0,6),valid=points.filter(p=>p.value!==null)
+  if(!valid.length)return <Text font={11} foregroundStyle="secondary">AQI 预报暂无数据</Text>
+  const width=side?156:198, gap=3, barW=(width-5*gap)/6
+  const max=Math.max(50,...valid.map(p=>p.value as number)),height=compact?14:23
+  return <VStack spacing={3} alignment="center" frame={{width,alignment:"center"}}>
+    {!compact?<Text font={11} foregroundStyle="secondary">未来 6h · IQAir</Text>:null}
+    <HStack spacing={gap} alignment="bottom">
+      {points.map((p,i)=><VStack key={i} alignment="center" spacing={2} frame={{width:barW,alignment:"bottom"}}>
+        {!compact?<Text font={9} foregroundStyle={p.value===null?"secondary":aqiCategory(p.value)?.color||"secondary"} lineLimit={1}>{p.value===null?"—":String(p.value)}</Text>:null}
+        <Rectangle foregroundStyle={p.value===null?"#666666":aqiCategory(p.value)?.color||"secondary"} frame={{width:barW,height:p.value===null?2:Math.max(3,Math.round(height*p.value/max))}} clipShape={{type:"rect",cornerRadius:3}}/>
+      </VStack>)}
+    </HStack>
+    <HStack spacing={0} frame={{width}}>
+      {[...new Set([0,Math.floor((points.length-1)/2),points.length-1])].map((i,j,arr)=><Text key={i} font={9} lineLimit={1} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:j===0?"leading":j===arr.length-1?"trailing":"center"}}>{chartTimeLabel(points[i].time,0,true)}</Text>)}
+    </HStack>
+  </VStack>
+}
+function Expanded({s}:{s:ActivityState}){
+  if(s.q===null)return <Content s={s}/>
+  if(!s.n)return <HStack alignment="center" spacing={14} padding={{horizontal:12,vertical:6}}>
+    <Air q={s.q}/>
+    <Trend s={s} side/>
+  </HStack>
+  return <VStack alignment="center" spacing={2}>
+    <Content s={s}/>
+    <Trend s={s} compact={s.n>=2}/>
+  </VStack>
+}
 export const WeatherActivity=LiveActivity.register<ActivityState>(ACTIVITY_NAME,s=>{
   const w=s.w[0],q=s.q,abnormal=q!==null&&q>100,ac=abnormal?aqiCategory(q)?.color:"secondary"
   const icon=w?<SymbolIcon type={w.t} color={tint(w.l)} size={COMPACT_ICON}/>:<CompactText value="AQI" color={ac}/>
@@ -40,6 +70,6 @@ export const WeatherActivity=LiveActivity.register<ActivityState>(ACTIVITY_NAME,
     compactLeading={icon}
     compactTrailing={abnormal?<CompactText value={String(q)} color={ac}/>:w?<CompactText value={warningLabel} color={tint(w.l)}/>:<EmptyView/>}
     minimal={w?<SymbolIcon type={w.t} color={tint(w.l)} size={COMPACT_ICON}/>:abnormal?<CompactText value={String(q)} color={ac}/>:<EmptyView/>}>
-    <LiveActivityUIExpandedBottom><Content s={s}/></LiveActivityUIExpandedBottom>
+    <LiveActivityUIExpandedBottom><Expanded s={s}/></LiveActivityUIExpandedBottom>
   </LiveActivityUI>
 })
