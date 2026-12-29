@@ -1,0 +1,9 @@
+{
+  "name": "天气预警刷新测试",
+  "description": "诊断 Scripting 后台网络请求、小组件刷新及实时活动生命周期，不发送天气通知。",
+  "version": "0.1.0",
+  "entry": "index.tsx",
+  "icon": "clock.arrow.circlepath",
+  "color": "rgba(51, 122, 235, 1)",
+  "runInApp": false
+}
