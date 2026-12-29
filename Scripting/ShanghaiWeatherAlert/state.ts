@@ -8,7 +8,7 @@ export function readRecord():RecordState {
 export function writeRecord(r:RecordState){Storage.set(KEY,r)}
 export function activityDecision(r:RecordState,now:number){
   const list=alerts(r),q=validAqi(r,now)?r.aqi:null
-  const future=q===null?[]:forecastPoints(r,now).slice(0,12).map(p=>({time:p.time,value:Number.isInteger(p.value)&&p.value>=0?p.value:null}))
+  const future=q===null?[]:forecastPoints(r,now).slice(0,24).map(p=>({time:p.time,value:Number.isInteger(p.value)&&p.value>=0?p.value:null}))
   // A failed network request is not an all-clear.
   const uncertain=!!r.weatherError || !!r.aqiError
   return {show:list.length>0||(q!==null&&q>100),uncertain,
