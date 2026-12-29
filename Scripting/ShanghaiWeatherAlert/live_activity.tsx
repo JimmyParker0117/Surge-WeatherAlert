@@ -29,7 +29,7 @@ function Air({q,large=false}:{q:number|null,large?:boolean}){
 }
 function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
   const showW=s.n>0,showQ=s.q!==null
-  return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:large?16:12,vertical:large?10:5}}>
+  return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:large?8:4,vertical:large?10:5}}>
     {showW?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Warnings s={s} large={large}/></VStack>:null}
     {showQ?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Air q={s.q} large={large}/></VStack>:null}
   </HStack>
@@ -37,19 +37,20 @@ function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
 // Shared detail layout: expanded island and Lock Screen Live Activity.
 function Trend({s,compact=false,side=false,lock=false}:{s:ActivityState,compact?:boolean,side?:boolean,lock?:boolean}){
   const points=(s.f||[]).slice(0,12),valid=points.filter(p=>p.value!==null)
-  if(!valid.length)return <Text font={11} foregroundStyle="secondary">AQI 预报暂无数据</Text>
-  const width=side?192:236,gap=side?2:3,barW=(width-11*gap)/12
+  if(!valid.length)return <Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"center"}}>AQI 预报暂无数据</Text>
+  // Let the native proposed width size all 12 bars equally. No device-width assumptions.
+  const gap=side?2:3
   const peak=Math.max(...valid.map(p=>p.value as number)),max=Math.max(50,peak),height=compact?15:25
   const tickIndexes=[...new Set([0,Math.round((points.length-1)/3),Math.round((points.length-1)*2/3),points.length-1])]
-  return <VStack spacing={3} alignment="center" frame={{width,alignment:"center"}}>
-    {!compact?<HStack spacing={0} frame={{width}}>
-      <Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"leading"}}>未来 12h · IQAir</Text>
+  return <VStack spacing={3} alignment="center" frame={{maxWidth:"infinity",alignment:"center"}}>
+    {!compact?<HStack spacing={4} frame={{maxWidth:"infinity",alignment:"center"}}>
+      <Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"leading"}}>{side?"未来 12h":"未来 12h · IQAir"}</Text>
       <Text font={11} foregroundStyle={labelTint(aqiCategory(peak)?.color,!lock)} fontWeight="medium">峰值 {peak}</Text>
     </HStack>:null}
-    <HStack spacing={gap} alignment="bottom" frame={{height,alignment:"bottom"}}>
-      {points.map((p,i)=><Rectangle key={i} foregroundStyle={p.value===null?"#666666":aqiCategory(p.value)?.color||"secondary"} frame={{width:barW,height:p.value===null?2:Math.max(3,Math.round(height*p.value/max))}} accessibilityLabel={chartTimeLabel(p.time,0,true)+" AQI "+(p.value===null?"暂无数据":p.value)} clipShape={{type:"rect",cornerRadius:3}}/>)}
+    <HStack spacing={gap} alignment="bottom" frame={{maxWidth:"infinity",minHeight:height,maxHeight:height,alignment:"bottom"}}>
+      {points.map((p,i)=><Rectangle key={i} foregroundStyle={p.value===null?"#666666":aqiCategory(p.value)?.color||"secondary"} frame={{maxWidth:"infinity",minHeight:p.value===null?2:Math.max(3,Math.round(height*p.value/max)),maxHeight:p.value===null?2:Math.max(3,Math.round(height*p.value/max))}} accessibilityLabel={chartTimeLabel(p.time,0,true)+" AQI "+(p.value===null?"暂无数据":p.value)} clipShape={{type:"rect",cornerRadius:3}}/>)}
     </HStack>
-    <HStack spacing={0} frame={{width}}>
+    <HStack spacing={0} frame={{maxWidth:"infinity",alignment:"center"}}>
       {tickIndexes.map((i,j)=><Text key={i} font={11} lineLimit={1} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:j===0?"leading":j===tickIndexes.length-1?"trailing":"center"}}>{chartTimeLabel(points[i].time,0,true)}</Text>)}
     </HStack>
   </VStack>
@@ -59,16 +60,16 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
   if(!s.n){
     const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
     const status=cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||""
-    return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:8,vertical:lock?10:4}}>
-      <VStack alignment="center" spacing={1} frame={{width:64,alignment:"center"}}>
+    return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:lock?8:4,vertical:lock?10:4}}>
+      <VStack alignment="center" spacing={1} frame={{width:72,alignment:"center"}}>
         <Text font={13} foregroundStyle="secondary" fontWeight="regular">AQI</Text>
-        <Text font={String(q).length>=4?25:32} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
+        <Text font={String(q).length>=4?27:36} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
         <Text font={11} foregroundStyle={color} lineLimit={1}>{status}</Text>
       </VStack>
       <Trend s={s} side lock={lock}/>
     </HStack>
   }
-  return <VStack alignment="center" spacing={2} padding={{bottom:lock?10:2}}>
+  return <VStack alignment="center" spacing={2} frame={{maxWidth:"infinity",alignment:"center"}} padding={{horizontal:lock?8:4,bottom:lock?10:2}}>
     <Content s={s} large={lock}/>
     <Trend s={s} compact={s.n>=2} lock={lock}/>
   </VStack>
