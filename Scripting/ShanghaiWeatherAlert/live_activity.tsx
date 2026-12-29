@@ -34,11 +34,11 @@ function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
     {showQ?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Air q={s.q} large={large}/></VStack>:null}
   </HStack>
 }
-// Full-width 12-hour forecast in the expanded island. Keep the compact island unchanged.
-function Trend({s,compact=false}:{s:ActivityState,compact?:boolean}){
+// Expanded island: side-by-side for AQI-only; full-width forecast below warnings.
+function Trend({s,compact=false,side=false}:{s:ActivityState,compact?:boolean,side?:boolean}){
   const points=(s.f||[]).slice(0,12),valid=points.filter(p=>p.value!==null)
   if(!valid.length)return <Text font={11} foregroundStyle="secondary">AQI 预报暂无数据</Text>
-  const width=236,gap=3,barW=(width-11*gap)/12
+  const width=side?192:236,gap=side?2:3,barW=(width-11*gap)/12
   const peak=Math.max(...valid.map(p=>p.value as number)),max=Math.max(50,peak),height=compact?15:25
   const tickIndexes=[...new Set([0,Math.round((points.length-1)/3),Math.round((points.length-1)*2/3),points.length-1])]
   return <VStack spacing={3} alignment="center" frame={{width,alignment:"center"}}>
@@ -56,13 +56,18 @@ function Trend({s,compact=false}:{s:ActivityState,compact?:boolean}){
 }
 function Expanded({s}:{s:ActivityState}){
   if(s.q===null)return <Content s={s}/>
-  if(!s.n)return <VStack alignment="center" spacing={3} padding={{horizontal:8,vertical:4}}>
-    <HStack alignment="center" spacing={8}>
-      <Text font={14} foregroundStyle="secondary" fontWeight="regular">AQI</Text>
-      <Text font={30} fontWeight="semibold" foregroundStyle={labelTint(aqiCategory(s.q)?.color,true)} accessibilityLabel={"AQI "+s.q+"，"+(aqiCategory(s.q)?.label||"")}>{String(s.q)}</Text>
+  if(!s.n){
+    const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,true)
+    const status=cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||""
+    return <HStack alignment="center" spacing={12} padding={{horizontal:8,vertical:4}}>
+      <VStack alignment="center" spacing={1} frame={{width:64,alignment:"center"}}>
+        <Text font={13} foregroundStyle="secondary" fontWeight="regular">AQI</Text>
+        <Text font={String(q).length>=4?25:32} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
+        <Text font={11} foregroundStyle={color} lineLimit={1}>{status}</Text>
+      </VStack>
+      <Trend s={s} side/>
     </HStack>
-    <Trend s={s}/>
-  </VStack>
+  }
   return <VStack alignment="center" spacing={2}>
     <Content s={s}/>
     <Trend s={s} compact={s.n>=2}/>
