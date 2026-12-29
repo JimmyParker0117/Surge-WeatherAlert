@@ -45,10 +45,10 @@ function Air({size,label=true,side=false,available=p.innerW}:{size:number,label?
 function Chart({count,height,width,compact=false}:{count:number,height:number,width:number,compact?:boolean}){
   const pts=v.forecast.slice(0,count), vals=pts.map(x=>x.value).filter(x=>Number.isInteger(x))
   if(!vals.length)return <Text font={11} foregroundStyle="secondary" lineLimit={1}>IQAir 预报暂无数据</Text>
-  const peak=Math.max(...vals),scale=Math.max(50,peak),g=count>=24?1:2
+  const peak=Math.max(...vals),scale=Math.max(50,peak),g=p.small||count>=24?1:2
   const bw=Math.max(1,(width-(count-1)*g)/count)
   const ticks=[...new Set(count<=12?[0,Math.floor((pts.length-1)/2),pts.length-1]:[0,Math.floor((pts.length-1)/3),Math.floor((pts.length-1)*2/3),pts.length-1])]
-  const labelSize=11
+  const labelSize=p.small&&width<145?10:11
   return <VStack alignment="leading" spacing={3} frame={{width,alignment:"leading"}}>
     {!compact?<HStack spacing={2}>
       <Text font={11} fontWeight="medium" foregroundStyle="secondary" lineLimit={1}>{width<155?"未来 "+count+"h":"未来 "+count+"h · IQAir"}</Text>
@@ -69,7 +69,7 @@ function Small(){
     {n||!v.weatherOK?<Warnings/>:null}
     <Air size={p.airSize} label={n===0} side available={p.innerW}/>
     <Spacer minLength={0}/>
-    {p.chart?<Chart count={6} height={p.forecastH} width={p.innerW} compact={p.compact}/>:null}
+    {p.chart?<Chart count={p.count} height={p.forecastH} width={p.innerW} compact={p.compact}/>:null}
     {!r.at?<Footer/>:null}
   </VStack>
 }
