@@ -16,9 +16,10 @@ function CompactText({value,color,label}:{value:string,color:any,label?:string})
   const size=/^\d{4,}$/.test(value)?13:/[\u3400-\u9fff]/.test(value)?14:COMPACT_FONT
   return <Text font={size} fontWeight="regular" foregroundStyle={color} accessibilityLabel={label||value} lineLimit={1}>{value}</Text>
 }
-function Warnings({s,large=false}:{s:ActivityState,large?:boolean}){
-  return <VStack alignment="center" spacing={4}>
-    {s.w.map((w,i)=><HStack key={i} spacing={4}><SymbolIcon type={w.t} color={tint(w.l,large)} size={large?16:15}/><Text foregroundStyle={tint(w.l,large)} font={large?16:15} fontWeight="semibold" lineLimit={1}>{w.a} {w.t}{w.l.replace("色","")}</Text></HStack>)}
+function Warnings({s,large=false,dense=false}:{s:ActivityState,large?:boolean,dense?:boolean}){
+  const size=dense?13:large?16:15
+  return <VStack alignment="center" spacing={dense?2:4}>
+    {s.w.map((w,i)=><HStack key={i} spacing={dense?3:4}><SymbolIcon type={w.t} color={tint(w.l,large)} size={size}/><Text foregroundStyle={tint(w.l,large)} font={size} fontWeight="semibold" lineLimit={dense?2:1}>{w.a} {w.t}{w.l.replace("色","")}</Text></HStack>)}
     {s.n>s.w.length?<Text font={11} foregroundStyle="secondary">另 {s.n-s.w.length} 条</Text>:null}
     {s.stale?<Text font={11} foregroundStyle="secondary">预警待核实</Text>:null}
   </VStack>
@@ -36,12 +37,12 @@ function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
   </HStack>
 }
 // Shared detail layout: expanded island and Lock Screen Live Activity.
-function Trend({s,compact=false,side=false,lock=false}:{s:ActivityState,compact?:boolean,side?:boolean,lock?:boolean}){
+function Trend({s,compact=false,side=false,lock=false,tall=false}:{s:ActivityState,compact?:boolean,side?:boolean,lock?:boolean,tall?:boolean}){
   const points=(s.f||[]).slice(0,24),valid=points.filter(p=>p.value!==null)
   if(!valid.length)return <Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"center"}}>AQI 预报暂无数据</Text>
   // 24 hourly bars use narrow gutters, native equal-width columns and fewer labels on the side chart.
   const dense=points.length>12, gap=dense?1:(side?2:3)
-  const peak=Math.max(...valid.map(p=>p.value as number)),max=Math.max(50,peak),height=compact?16:lock?30:27
+  const peak=Math.max(...valid.map(p=>p.value as number)),max=Math.max(50,peak),height=compact?16:tall?(lock?38:34):lock?30:27
   const last=points.length-1
   const tickIndexes=[...new Set(side?[0,Math.round(last/2),last]:[0,Math.round(last/3),Math.round(last*2/3),last])]
   const horizon="未来 "+points.length+"h"
@@ -70,6 +71,21 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
         <Text font={11} foregroundStyle={color} lineLimit={1}>{status}</Text>
       </VStack>
       <Trend s={s} side lock={lock}/>
+    </HStack>
+  }
+  // Three or more warnings: keep warning icons and current AQI on the left;
+  // use the remaining width for all 24 forecast bars instead of a second row.
+  if(s.n>=3){
+    const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
+    return <HStack alignment={lock?"center":"top"} spacing={10} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:4}}>
+      <VStack alignment="center" spacing={3} frame={{width:lock?130:126,alignment:"center"}}>
+        <Warnings s={s} large={lock} dense/>
+        <HStack alignment="center" spacing={4}>
+          <Text font={11} foregroundStyle="secondary">AQI</Text>
+          <Text font={String(q).length>=4?20:24} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
+        </HStack>
+      </VStack>
+      <Trend s={s} side tall lock={lock}/>
     </HStack>
   }
   return <VStack alignment="center" spacing={2} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,bottom:10}:{horizontal:4,top:0,bottom:2}}>
