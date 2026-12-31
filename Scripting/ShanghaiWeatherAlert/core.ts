@@ -109,6 +109,20 @@ function alerts(state) {
     return (RANK[b.level] || 0) - (RANK[a.level] || 0) || b.time.localeCompare(a.time);
   });
 }
+// Display grouping only: retain separate city/district records for lifecycle and notification logic.
+function displayAlerts(state) {
+  var groups=new Map();
+  alerts(state).forEach(function(a){
+    var key=JSON.stringify([a.type,a.level]);
+    var g=groups.get(key);
+    if(!g){g={...a,areas:new Set()};groups.set(key,g);}
+    g.areas.add(a.area==="宝山区"?"宝山":"上海");
+  });
+  return Array.from(groups.values()).map(function(g){
+    var {areas,...a}=g;
+    return {...a,displayArea:["上海","宝山"].filter(function(x){return areas.has(x);}).join("、")};
+  });
+}
 function title(a) { return a.type + a.level + '预警'; }
 function timeLabel(t) {
   var d = new Date(t + 8*3600000);
@@ -190,7 +204,7 @@ function validAqi(state,now) {
     Number.isInteger(state.aqiTime)&&now/1000-state.aqiTime>=-900&&now/1000-state.aqiTime<=7200;
 }
 function viewModel(state,err,preview,now) {
-  var list=alerts(state), a=list[0]||null;
+  var list=displayAlerts(state), a=list[0]||null;
   var q=validAqi(state,now)?state.aqi:null;
   var cat=aqiCategory(q);
   var abnormal=!!cat&&q>100;
@@ -207,4 +221,4 @@ function chartTimeLabel(t,dayOffset,compact) {
   return (!compact&&dayOffset>0?'+'+dayOffset+'日 ':'')+(h%12||12)+(h<12?' am':' pm');
 }
 
-export {parse, alerts, symbolFor, parseIQAir, forecastPoints, aqiCategory, validAqi, viewModel, chartTimeLabel, timeLabel, COLORS, IQAIR_COLORS};
+export {parse, alerts, displayAlerts, symbolFor, parseIQAir, forecastPoints, aqiCategory, validAqi, viewModel, chartTimeLabel, timeLabel, COLORS, IQAIR_COLORS};
