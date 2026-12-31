@@ -13,12 +13,14 @@ function Icon({spec,color,size}:{spec:any,color:any,size:number}){
 }
 function Warning({a,size=13,width}:{a:any,size?:number,width?:number}){
   const color=labelTint(COLORS[a.level])
-  const spec=symbolFor(a.type),area=a.area==="宝山区"?"宝山":"上海"
+  const spec=symbolFor(a.type),area=a.displayArea|| (a.area==="宝山区"?"宝山":"上海")
   // Keep the icon and severity visible; avoid scaling a long type beyond available width.
   const label=area+" "+a.type+a.level.replace("色","")
+  const merged=area.includes("、")
+  const font=merged?Math.min(size,Math.max(9,Math.floor(((width||p.innerW)-size-9)/(label.replace(/\s/g,"").length+.5)))):size
   return <HStack spacing={4} alignment="center" frame={width?{width,alignment:"leading"}:{maxWidth:"infinity",alignment:"leading"}}>
     <Icon spec={spec} color={color} size={size+1}/>
-    <Text font={size} fontWeight="semibold" foregroundStyle={color} lineLimit={1}>{label}</Text>
+    <Text font={font} fontWeight="semibold" foregroundStyle={color} lineLimit={1}>{label}</Text>
   </HStack>
 }
 function Warnings({rows=p.rowN,size=p.warningFont,width,showUnknown=true}:{rows?:number,size?:number,width?:number,showUnknown?:boolean}){
@@ -100,7 +102,7 @@ function Big(){
 }
 function Accessory(){
   const a=v.list[0]
-  if(family==="accessoryInline")return <Text lineLimit={1}>{a?(a.area==="宝山区"?"宝山":"上海")+a.type+a.level+"预警":v.q===null?"AQI 暂无数据":"上海 AQI "+v.q}{n>1?" +"+(n-1):""}</Text>
+  if(family==="accessoryInline")return <Text lineLimit={1}>{a?(a.displayArea||(a.area==="宝山区"?"宝山":"上海"))+a.type+a.level+"预警":v.q===null?"AQI 暂无数据":"上海 AQI "+v.q}{n>1?" +"+(n-1):""}</Text>
   if(family==="accessoryCircular")return <VStack alignment="center" spacing={1}>
     {a?<Icon spec={symbolFor(a.type)} color={labelTint(COLORS[a.level])} size={16}/>:null}
     <Text font={a?17:23} fontWeight="semibold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text>
