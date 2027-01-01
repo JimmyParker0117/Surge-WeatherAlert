@@ -1,6 +1,7 @@
 import {LiveActivity,LiveActivityUI,LiveActivityUIExpandedBottom,HStack,VStack,Text,Image,EmptyView,Rectangle} from "scripting"
 import {symbolFor,aqiCategory,chartTimeLabel} from "./core"
 import {labelTint,warningTint} from "./palette"
+import {activityWarningPlan,warningFontFor} from "./layout"
 export const ACTIVITY_NAME="ShanghaiWeatherAlertScripting"
 export type ActivityState={w:{a:string,t:string,l:string}[],n:number,q:number|null,stale:boolean,f?:{time:number,value:number|null}[]}
 function tint(l:string,lock=false){return warningTint(l,!lock)}
@@ -10,35 +11,23 @@ function SymbolIcon({type,color,size}:{type:string,color:any,size:number}){
 }
 // Compact island: equal visual emphasis, not the expanded hero typography.
 const COMPACT_FONT=16
-const COMPACT_ICON=15
+const COMPACT_ICON=16
 function CompactText({value,color,label}:{value:string,color:any,label?:string}){
   // Equal default font; shorten/scale only when native constrained slots need it.
-  const size=/^\d{4,}$/.test(value)?13:/[\u3400-\u9fff]/.test(value)?14:COMPACT_FONT
+  const size=/^\d{4,}$/.test(value)?13:/[\u3400-\u9fff]/.test(value)?15:COMPACT_FONT
   return <Text font={size} fontWeight="regular" foregroundStyle={color} accessibilityLabel={label||value} lineLimit={1}>{value}</Text>
 }
-function Warnings({s,large=false,dense=false}:{s:ActivityState,large?:boolean,dense?:boolean}){
-  const size=dense?13:large?16:15
-  return <VStack alignment="center" spacing={dense?2:4}>
+function Warnings({s,lock=false}:{s:ActivityState,lock?:boolean}){
+  const p=activityWarningPlan(s.n,lock)
+  return <VStack alignment="center" spacing={p.spacing} frame={{maxWidth:"infinity",alignment:"center"}}>
     {s.w.map((w,i)=>{
-      const label=w.a+" "+w.t+w.l.replace("色",""),merged=w.a.includes("、")
-      const font=merged?Math.min(size,Math.max(9,Math.floor(((large?130:126)-size-5)/(label.replace(/\s/g,"").length+.5)))):size
-      return <HStack key={i} spacing={dense?3:4}><SymbolIcon type={w.t} color={tint(w.l,large)} size={size}/><Text foregroundStyle={tint(w.l,large)} font={font} fontWeight="semibold" lineLimit={merged?1:dense?2:1}>{label}</Text></HStack>
+      const label=w.a+" "+w.t+w.l.replace("色","")
+      const font=warningFontFor(label,p.size,p.width)
+      return <HStack key={i} alignment="center" spacing={4} frame={{maxWidth:"infinity",alignment:"center"}}><SymbolIcon type={w.t} color={tint(w.l,lock)} size={font+1}/><Text foregroundStyle={tint(w.l,lock)} font={font} fontWeight="semibold" lineLimit={1}>{label}</Text></HStack>
     })}
-    {s.n>s.w.length?<Text font={11} foregroundStyle="secondary">另 {s.n-s.w.length} 条</Text>:null}
+    {s.n>s.w.length?<Text font={12} foregroundStyle="secondary">另 {s.n-s.w.length} 条</Text>:null}
     {s.stale?<Text font={11} foregroundStyle="secondary">预警待核实</Text>:null}
   </VStack>
-}
-function Air({q,large=false}:{q:number|null,large?:boolean}){
-  const color=labelTint(q===null?undefined:aqiCategory(q)?.color,!large)
-  return <VStack alignment="center" spacing={0}><Text font={large?14:13} fontWeight="regular" foregroundStyle="secondary">AQI</Text><Text font={large?36:32} fontWeight="semibold" accessibilityLabel={q===null?"AQI 暂无数据":"AQI "+q+"，"+(aqiCategory(q)?.label||"")} foregroundStyle={color}>{q===null?"—":String(q)}</Text></VStack>
-}
-function Content({s,large=false}:{s:ActivityState,large?:boolean}) {
-  const showW=s.n>0,showQ=s.q!==null
-  // Expanded island is in the native bottom safe region; do not add a second top inset.
-  return <HStack alignment="center" spacing={12} frame={{maxWidth:"infinity",alignment:large?"center":"top"}} padding={large?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:0}}>
-    {showW?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Warnings s={s} large={large}/></VStack>:null}
-    {showQ?<VStack frame={{maxWidth:"infinity",alignment:"center"}}><Air q={s.q} large={large}/></VStack>:null}
-  </HStack>
 }
 // Shared detail layout: expanded island and Lock Screen Live Activity.
 function Trend({s,compact=false,side=false,lock=false,tall=false}:{s:ActivityState,compact?:boolean,side?:boolean,lock?:boolean,tall?:boolean}){
@@ -63,9 +52,9 @@ function Trend({s,compact=false,side=false,lock=false,tall=false}:{s:ActivitySta
   </VStack>
 }
 function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
-  if(s.q===null)return <Content s={s} large={lock}/>
+  if(!s.n&&s.q===null)return <EmptyView/>
   if(!s.n){
-    const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
+    const q=s.q as number,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
     const status=cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||""
     return <HStack alignment={lock?"center":"top"} spacing={12} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:4}}>
       <VStack alignment="center" spacing={1} frame={{width:72,alignment:"center"}}>
@@ -76,26 +65,23 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
       <Trend s={s} side lock={lock}/>
     </HStack>
   }
-  // Three or more displayed warning rows: warnings on the left, all AQI information on the right.
-  if(s.n>=3){
-    const q=s.q,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
-    return <HStack alignment={lock?"center":"top"} spacing={10} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:4}}>
-      <VStack alignment="center" spacing={3} frame={{width:lock?130:126,alignment:"center"}}>
-        <Warnings s={s} large={lock} dense/>
-      </VStack>
-      <VStack alignment="center" spacing={3} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}}>
-        <HStack alignment="center" spacing={4}>
-          <Text font={11} foregroundStyle="secondary">AQI</Text>
-          <Text font={String(q).length>=4?20:24} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
-        </HStack>
-        <Trend s={s} side tall compact lock={lock}/>
-      </VStack>
-    </HStack>
-  }
-  return <VStack alignment="center" spacing={2} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,bottom:10}:{horizontal:4,top:0,bottom:2}}>
-    <Content s={s} large={lock}/>
-    <Trend s={s} compact={s.n>=2} lock={lock}/>
-  </VStack>
+  // One or more warnings: fixed left warning column and flexible AQI + 24-hour
+  // chart column. The outer row sits at the expanded safe-area top, while both
+  // columns align vertically to the same center (including single-row alerts).
+  const p=activityWarningPlan(s.n,lock)
+  const q=s.q,cat=q===null?null:aqiCategory(q),color=labelTint(cat?.color,!lock)
+  return <HStack alignment="center" spacing={10} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:10,vertical:10}:{horizontal:4,top:0,bottom:4}}>
+    <VStack alignment="center" spacing={0} frame={{width:p.width,alignment:"center"}}>
+      <Warnings s={s} lock={lock}/>
+    </VStack>
+    <VStack alignment="center" spacing={4} frame={{maxWidth:"infinity",alignment:"center"}}>
+      <HStack alignment="center" spacing={5}>
+        <Text font={12} foregroundStyle="secondary">AQI</Text>
+        <Text font={q!==null&&String(q).length>=4?23:s.n===1?32:28} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={q===null?"AQI 暂无数据":"AQI "+q+"，"+(cat?.label||"")}>{q===null?"—":String(q)}</Text>
+      </HStack>
+      <Trend s={s} side tall compact lock={lock}/>
+    </VStack>
+  </HStack>
 }
 export const WeatherActivity=LiveActivity.register<ActivityState>(ACTIVITY_NAME,s=>{
   const w=s.w[0],q=s.q,abnormal=q!==null&&q>100,ac=abnormal?labelTint(aqiCategory(q)?.color,true):"secondary"
