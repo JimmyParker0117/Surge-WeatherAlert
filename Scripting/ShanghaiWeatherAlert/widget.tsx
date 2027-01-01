@@ -53,7 +53,7 @@ function Chart({count,height,width,compact=false}:{count:number,height:number,wi
   const labelSize=p.small&&width<145?10:11
   return <VStack alignment="leading" spacing={3} frame={{width,alignment:"leading"}}>
     {!compact?<HStack spacing={2}>
-      <Text font={11} fontWeight="medium" foregroundStyle="secondary" lineLimit={1}>{width<155?"未来 "+count+"h":"未来 "+count+"h · IQAir"}</Text>
+      {width>=155?<Text font={11} fontWeight="medium" foregroundStyle="secondary" lineLimit={1}>IQAir</Text>:null}
       <Spacer minLength={0}/>
       <Text font={11} fontWeight="semibold" foregroundStyle={labelTint(aqiCategory(peak)?.color)} lineLimit={1}>峰值 {peak}</Text>
     </HStack>:null}
