@@ -1,8 +1,8 @@
 import {Widget,Script,VStack,HStack,Text,Image,Spacer,Rectangle} from "scripting"
 import {readRecord} from "./state"
-import {viewModel,aqiCategory,chartTimeLabel,symbolFor,COLORS,timeLabel} from "./core"
+import {viewModel,aqiCategory,chartTimeLabel,symbolFor,timeLabel} from "./core"
 import {plan} from "./layout"
-import {labelTint} from "./palette"
+import {labelTint,warningTint} from "./palette"
 const r=readRecord(), v=viewModel(r,r.weatherError,false,Date.now())
 const family=Widget.family, n=v.list.length
 const p=plan(family,Widget.displaySize.width,Widget.displaySize.height,n,v.weatherOK)
@@ -12,7 +12,7 @@ function Icon({spec,color,size}:{spec:any,color:any,size:number}){
   return Array.isArray(spec)?<HStack spacing={0} frame={{width:size,height:size}}>{spec.map((name,i)=><Image key={i} systemName={name} resizable scaleToFit symbolRenderingMode="monochrome" frame={{width:size/2,height:size}} foregroundStyle={color}/>)}</HStack>:<Image systemName={spec} resizable scaleToFit symbolRenderingMode="monochrome" frame={{width:size,height:size}} foregroundStyle={color}/>
 }
 function Warning({a,size=13,width}:{a:any,size?:number,width?:number}){
-  const color=labelTint(COLORS[a.level])
+  const color=warningTint(a.level)
   const spec=symbolFor(a.type),area=a.displayArea|| (a.area==="宝山区"?"宝山":"上海")
   // Keep the icon and severity visible; avoid scaling a long type beyond available width.
   const label=area+" "+a.type+a.level.replace("色","")
@@ -104,7 +104,7 @@ function Accessory(){
   const a=v.list[0]
   if(family==="accessoryInline")return <Text lineLimit={1}>{a?(a.displayArea||(a.area==="宝山区"?"宝山":"上海"))+a.type+a.level+"预警":v.q===null?"AQI 暂无数据":"上海 AQI "+v.q}{n>1?" +"+(n-1):""}</Text>
   if(family==="accessoryCircular")return <VStack alignment="center" spacing={1}>
-    {a?<Icon spec={symbolFor(a.type)} color={labelTint(COLORS[a.level])} size={16}/>:null}
+    {a?<Icon spec={symbolFor(a.type)} color={warningTint(a.level)} size={16}/>:null}
     <Text font={a?17:23} fontWeight="semibold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text>
     {!a?<Text font={11}>AQI</Text>:n>1?<Text font={11}>+{n-1}</Text>:null}
   </VStack>
