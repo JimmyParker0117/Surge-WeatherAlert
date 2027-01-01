@@ -1,9 +1,9 @@
 import {LiveActivity,LiveActivityUI,LiveActivityUIExpandedBottom,HStack,VStack,Text,Image,EmptyView,Rectangle} from "scripting"
-import {symbolFor,COLORS,aqiCategory,chartTimeLabel} from "./core"
-import {labelTint} from "./palette"
+import {symbolFor,aqiCategory,chartTimeLabel} from "./core"
+import {labelTint,warningTint} from "./palette"
 export const ACTIVITY_NAME="ShanghaiWeatherAlertScripting"
 export type ActivityState={w:{a:string,t:string,l:string}[],n:number,q:number|null,stale:boolean,f?:{time:number,value:number|null}[]}
-function tint(l:string,lock=false){return labelTint(COLORS[l]||"#FFFFFF",!lock)}
+function tint(l:string,lock=false){return warningTint(l,!lock)}
 function SymbolIcon({type,color,size}:{type:string,color:any,size:number}){
   const spec=symbolFor(type)
   return Array.isArray(spec)?<HStack spacing={0} frame={{width:size,height:size}}>{spec.map((name,i)=><Image key={i} systemName={name} foregroundStyle={color} resizable scaleToFit symbolRenderingMode="monochrome" frame={{width:size/2,height:size}}/>)}</HStack>:<Image systemName={spec} foregroundStyle={color} resizable scaleToFit symbolRenderingMode="monochrome" frame={{width:size,height:size}}/>
