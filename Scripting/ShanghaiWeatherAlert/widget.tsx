@@ -1,7 +1,7 @@
 import {Widget,Script,VStack,HStack,Text,Image,Spacer,Rectangle} from "scripting"
 import {readRecord} from "./state"
 import {viewModel,aqiCategory,chartTimeLabel,symbolFor,timeLabel} from "./core"
-import {plan} from "./layout"
+import {plan,warningFontFor} from "./layout"
 import {labelTint,warningTint} from "./palette"
 const r=readRecord(), v=viewModel(r,r.weatherError,false,Date.now())
 const family=Widget.family, n=v.list.length
@@ -16,10 +16,9 @@ function Warning({a,size=13,width}:{a:any,size?:number,width?:number}){
   const spec=symbolFor(a.type),area=a.displayArea|| (a.area==="宝山区"?"宝山":"上海")
   // Keep the icon and severity visible; avoid scaling a long type beyond available width.
   const label=area+" "+a.type+a.level.replace("色","")
-  const merged=area.includes("、")
-  const font=merged?Math.min(size,Math.max(9,Math.floor(((width||p.innerW)-size-9)/(label.replace(/\s/g,"").length+.5)))):size
+  const font=warningFontFor(label,size,width||p.innerW)
   return <HStack spacing={4} alignment="center" frame={width?{width,alignment:"leading"}:{maxWidth:"infinity",alignment:"leading"}}>
-    <Icon spec={spec} color={color} size={size+1}/>
+    <Icon spec={spec} color={color} size={font+1}/>
     <Text font={font} fontWeight="semibold" foregroundStyle={color} lineLimit={1}>{label}</Text>
   </HStack>
 }
@@ -104,12 +103,12 @@ function Accessory(){
   const a=v.list[0]
   if(family==="accessoryInline")return <Text lineLimit={1}>{a?(a.displayArea||(a.area==="宝山区"?"宝山":"上海"))+a.type+a.level+"预警":v.q===null?"AQI 暂无数据":"上海 AQI "+v.q}{n>1?" +"+(n-1):""}</Text>
   if(family==="accessoryCircular")return <VStack alignment="center" spacing={1}>
-    {a?<Icon spec={symbolFor(a.type)} color={warningTint(a.level)} size={16}/>:null}
+    {a?<Icon spec={symbolFor(a.type)} color={warningTint(a.level)} size={19}/>:null}
     <Text font={a?17:23} fontWeight="semibold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text>
     {!a?<Text font={11}>AQI</Text>:n>1?<Text font={11}>+{n-1}</Text>:null}
   </VStack>
   return <VStack alignment="leading" spacing={2} padding={{horizontal:3,vertical:2}}>
-    {a?<Warning a={a} size={11}/>:null}
+    {a?<Warning a={a} size={14} width={Math.max(45,Widget.displaySize.width-10)}/>:null}
     <HStack spacing={4}><Text font={20} fontWeight="semibold" foregroundStyle={numberColor} lineLimit={1}>{v.q===null?"—":String(v.q)}</Text><Text font={11} foregroundStyle="secondary">AQI</Text>{n>1?<Text font={11}>+{n-1}条</Text>:null}</HStack>
     {!v.weatherOK?<Text font={11} lineLimit={1}>预警待核实</Text>:null}
   </VStack>
