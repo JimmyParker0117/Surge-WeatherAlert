@@ -18,5 +18,12 @@ function adjust(hex:string,bg:string){
 }
 export function labelTint(hex:string|undefined,island=false){
   if(!hex||!/^#[0-9A-Fa-f]{6}$/.test(hex))return "secondary"
+  // Official warning blue remains unchanged in core; its rendered tint uses
+  // Apple's increased-contrast blue reference (dark #5CB8FF, light #1E6EF4).
+  // A system-blue token may resolve to light mode in the black island, so
+  // explicitly select the dark reference there; further adjust light if needed.
+  if(hex.toUpperCase()==="#3764FF"){
+    return island?"#5CB8FF":{light:adjust("#1E6EF4","#F2F2F7"),dark:"#5CB8FF"}
+  }
   return island?adjust(hex,"#000000"):{light:adjust(hex,"#F2F2F7"),dark:adjust(hex,"#1C1C1E")}
 }
