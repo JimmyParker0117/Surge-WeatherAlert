@@ -36,3 +36,9 @@ export function warningTint(level:string,island=false){
   const c=Object.prototype.hasOwnProperty.call(WARNING_UI_COLORS,level)?WARNING_UI_COLORS[level]:WARNING_UI_COLORS["白色"]
   return island?adjust(c.dark,"#000000"):{light:adjust(c.light,"#F2F2F7"),dark:adjust(c.dark,"#1C1C1E")}
 }
+
+// IQAir values and category labels intentionally match the chart colors exactly.
+// Do not apply warning/label contrast adjustments to IQAir's brand palette.
+export function aqiTint(hex:string|undefined){
+  return hex&&/^#[0-9A-Fa-f]{6}$/.test(hex)?hex:"secondary"
+}
