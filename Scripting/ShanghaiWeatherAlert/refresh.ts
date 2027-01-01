@@ -1,7 +1,8 @@
-import {LiveActivity,Widget} from "scripting"
+import {LiveActivity,Widget,Notification} from "scripting"
 import {parse,parseIQAir,validAqi,timeLabel} from "./core"
 import {readRecord,writeRecord,activityDecision} from "./state"
 import {ACTIVITY_NAME,WeatherActivity} from "./live_activity"
+import {weatherChanges,airChange} from "./notice"
 const WEATHER="https://d1.weather.com.cn/shweather/alarm.json"
 const IQAIR="https://www.iqair.cn/cn/air-quality/china/shanghai/shanghai"
 async function fetchText(url:string,headers:Record<string,string>){
@@ -24,6 +25,30 @@ export async function refresh(){
     r.forecast=a.forecast;r.forecastFetched=Date.now();r.forecastError=a.forecast.some(p=>p.value!==null)?"":"预报缺失"
   }else{r.aqiError=String(air.reason);r.forecastError=r.aqiError;console.error(r.aqiError)}
   writeRecord(r)
+  // Notify independently of Live Activity success. Advance each notification
+  // snapshot only on a confirmed successful fetch and successful scheduling.
+  let noticeStatus="无变化"
+  const errors:string[]=[],sent:string[]=[]
+  async function send(title:string,body:string,threadIdentifier:string){
+    const result:unknown=await Notification.schedule({title,body,threadIdentifier,silent:false})
+    if(result===false)throw Error("通知未获准或安排失败")
+  }
+  if(weather.status==="fulfilled"){
+    try{
+      const changes=weatherChanges(r.noticeWeather,r.active)
+      if(changes.length){await send("上海气象预警",changes.join("\n"),"sh-weather-alert");sent.push("气象")}
+      r.noticeWeather={...r.active};writeRecord(r)
+    }catch(e){errors.push("气象通知："+String(e))}
+  }
+  if(air.status==="fulfilled"&&validAqi(r,Date.now())&&r.aqi!==null){
+    try{
+      const change=airChange(r.noticeAQI,r.aqi)
+      if(change){await send("上海空气质量",change,"sh-air-quality");sent.push("AQI")}
+      r.noticeAQI=r.aqi;writeRecord(r)
+    }catch(e){errors.push("AQI通知："+String(e))}
+  }
+  if(sent.length)noticeStatus="已请求 "+sent.join("、")
+  if(errors.length){noticeStatus+="；"+errors.join("；");console.error(errors.join("；"))}
   const d=activityDecision(r,Date.now())
   try{
     const all=await LiveActivity.getAllActivities()
@@ -52,7 +77,7 @@ export async function refresh(){
   r.widget="已请求";writeRecord(r)
   try{Widget.reloadAll()}catch(e){r.widget="请求失败";writeRecord(r);console.error(String(e))}
   const q=validAqi(r,Date.now())?r.aqi:"未知"
-  const result="#"+r.count+" "+timeLabel(r.at)+" | "+(r.weatherError?(r.lastOK?"缓存预警 "+Object.keys(r.active).length+" 条（待确认）":"预警状态未知"):"预警 "+Object.keys(r.active).length+" 条")+" | AQI "+q+" | 预报 "+r.forecast.filter(p=>p.value!==null&&p.time>Date.now()/1000).length+"小时"+(r.forecastError?"（异常）":"")+" | "+r.activity+" | 小组件"+r.widget
+  const result="#"+r.count+" "+timeLabel(r.at)+" | "+(r.weatherError?(r.lastOK?"缓存预警 "+Object.keys(r.active).length+" 条（待确认）":"预警状态未知"):"预警 "+Object.keys(r.active).length+" 条")+" | AQI "+q+" | 预报 "+r.forecast.filter(p=>p.value!==null&&p.time>Date.now()/1000).length+"小时"+(r.forecastError?"（异常）":"")+" | "+r.activity+" | 小组件"+r.widget+" | 通知 "+noticeStatus
   console.log(result)
   return result+(r.weatherError?"\n天气："+r.weatherError:"")+(r.aqiError?"\nIQAir："+r.aqiError:"")+(r.forecastError&&!r.aqiError?"\nIQAir 预报："+r.forecastError:"")
 }
