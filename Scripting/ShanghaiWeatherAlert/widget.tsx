@@ -2,11 +2,11 @@ import {Widget,Script,VStack,HStack,Text,Image,Spacer,Rectangle} from "scripting
 import {readRecord} from "./state"
 import {viewModel,aqiCategory,chartTimeLabel,symbolFor,timeLabel} from "./core"
 import {plan,warningFontFor} from "./layout"
-import {labelTint,warningTint} from "./palette"
+import {aqiTint,warningTint} from "./palette"
 const r=readRecord(), v=viewModel(r,r.weatherError,false,Date.now())
 const family=Widget.family, n=v.list.length
 const p=plan(family,Widget.displaySize.width,Widget.displaySize.height,n,v.weatherOK)
-const numberColor=labelTint(v.cat?.color)
+const numberColor=aqiTint(v.cat?.color)
 const smallStatus=v.cat?.rank===2?"敏感人群":v.cat?.rank===4?"很不健康":v.cat?.label||"暂无数据"
 function Icon({spec,color,size}:{spec:any,color:any,size:number}){
   return Array.isArray(spec)?<HStack spacing={0} frame={{width:size,height:size}}>{spec.map((name,i)=><Image key={i} systemName={name} resizable scaleToFit symbolRenderingMode="monochrome" frame={{width:size/2,height:size}} foregroundStyle={color}/>)}</HStack>:<Image systemName={spec} resizable scaleToFit symbolRenderingMode="monochrome" frame={{width:size,height:size}} foregroundStyle={color}/>
@@ -54,7 +54,7 @@ function Chart({count,height,width,compact=false}:{count:number,height:number,wi
     {!compact?<HStack spacing={2}>
       {width>=155?<Text font={11} fontWeight="medium" foregroundStyle="secondary" lineLimit={1}>IQAir</Text>:null}
       <Spacer minLength={0}/>
-      <Text font={11} fontWeight="semibold" foregroundStyle={labelTint(aqiCategory(peak)?.color)} lineLimit={1}>峰值 {peak}</Text>
+      <Text font={11} fontWeight="semibold" foregroundStyle={aqiTint(aqiCategory(peak)?.color)} lineLimit={1}>峰值 {peak}</Text>
     </HStack>:null}
     <HStack spacing={g} alignment="bottom" frame={{height,alignment:"bottom"}}>
       {pts.map((x,i)=><Rectangle key={i} foregroundStyle={x.value===null?"#8E8E9333":aqiCategory(x.value)?.color||"secondary"} frame={{width:bw,height:x.value===null?2:Math.max(3,Math.round(height*x.value/scale))}} accessibilityLabel={chartTimeLabel(x.time,0,true)+" AQI "+(x.value===null?"暂无数据":x.value)} clipShape={{type:"rect",cornerRadius:Math.min(3,bw/3)}}/>)}
