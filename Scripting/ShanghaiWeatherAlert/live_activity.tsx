@@ -49,11 +49,10 @@ function Trend({s,compact=false,side=false,lock=false,tall=false}:{s:ActivitySta
   const peak=Math.max(...valid.map(p=>p.value as number)),max=Math.max(50,peak),height=tall?(lock?38:34):compact?16:lock?30:27
   const last=points.length-1
   const tickIndexes=[...new Set(side?[0,Math.round(last/2),last]:[0,Math.round(last/3),Math.round(last*2/3),last])]
-  const horizon="未来 "+points.length+"h"
   return <VStack spacing={3} alignment="center" frame={{maxWidth:"infinity",alignment:"center"}}>
     {!compact?<HStack spacing={4} frame={{maxWidth:"infinity",alignment:"center"}}>
-      <Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"leading"}}>{side?horizon:horizon+" · IQAir"}</Text>
-      <Text font={11} foregroundStyle={labelTint(aqiCategory(peak)?.color,!lock)} fontWeight="medium">峰值 {peak}</Text>
+      {!side?<Text font={11} foregroundStyle="secondary" frame={{maxWidth:"infinity",alignment:"leading"}}>IQAir</Text>:null}
+      <Text font={11} foregroundStyle={labelTint(aqiCategory(peak)?.color,!lock)} fontWeight="medium" frame={{maxWidth:"infinity",alignment:"trailing"}}>峰值 {peak}</Text>
     </HStack>:null}
     <HStack spacing={gap} alignment="bottom" frame={{maxWidth:"infinity",minHeight:height,maxHeight:height,alignment:"bottom"}}>
       {points.map((p,i)=><Rectangle key={i} foregroundStyle={p.value===null?"#666666":aqiCategory(p.value)?.color||"secondary"} frame={{maxWidth:"infinity",minHeight:p.value===null?2:Math.max(3,Math.round(height*p.value/max)),maxHeight:p.value===null?2:Math.max(3,Math.round(height*p.value/max))}} accessibilityLabel={chartTimeLabel(p.time,0,true)+" AQI "+(p.value===null?"暂无数据":p.value)} clipShape={{type:"rect",cornerRadius:dense?1.5:3}}/>)}
@@ -88,7 +87,6 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
         <HStack alignment="center" spacing={4}>
           <Text font={11} foregroundStyle="secondary">AQI</Text>
           <Text font={String(q).length>=4?20:24} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={"AQI "+q+"，"+(cat?.label||"")}>{String(q)}</Text>
-          <Text font={11} foregroundStyle="secondary" lineLimit={1}>{(s.f||[]).length?((s.f||[]).slice(0,24).length+"h"):""}</Text>
         </HStack>
         <Trend s={s} side tall compact lock={lock}/>
       </VStack>
