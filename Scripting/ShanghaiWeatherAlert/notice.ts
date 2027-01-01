@@ -1,12 +1,13 @@
-import {aqiCategory} from "./core"
+import {aqiCategory,compareDisplayWarnings} from "./core"
 import type {Warning} from "./state"
 
 // Compare only confirmed snapshots, not display grouping or request timestamps.
 export function weatherChanges(previous:Record<string,Warning>|undefined,current:Record<string,Warning>){
-  const groups=new Map<string,{text:string,areas:Set<string>}>()
+  const groups=new Map<string,{text:string,areas:Set<string>,level:string,time:string}>()
   function add(a:Warning,text:string){
     let g=groups.get(text)
-    if(!g){g={text,areas:new Set()};groups.set(text,g)}
+    if(!g){g={text,areas:new Set(),level:a.level,time:a.time};groups.set(text,g)}
+    if(a.time>g.time)g.time=a.time
     g.areas.add(a.area==="宝山区"?"宝山":"上海")
   }
   for(const [id,a] of Object.entries(current)){
@@ -17,7 +18,8 @@ export function weatherChanges(previous:Record<string,Warning>|undefined,current
   for(const [id,a] of Object.entries(previous||{})){
     if(!current[id])add(a,"解除："+a.type+a.level+"预警")
   }
-  return Array.from(groups.values()).map(g=>["上海","宝山"].filter(x=>g.areas.has(x)).join("、")+" "+g.text)
+  return Array.from(groups.values()).map(g=>({...g,displayArea:["上海","宝山"].filter(x=>g.areas.has(x)).join("、")}))
+    .sort(compareDisplayWarnings).map(g=>g.displayArea+" "+g.text)
 }
 export function airChange(previous:number|undefined,current:number){
   const cat=aqiCategory(current)
