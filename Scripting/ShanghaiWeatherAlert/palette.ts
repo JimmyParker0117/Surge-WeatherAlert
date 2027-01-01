@@ -18,12 +18,21 @@ function adjust(hex:string,bg:string){
 }
 export function labelTint(hex:string|undefined,island=false){
   if(!hex||!/^#[0-9A-Fa-f]{6}$/.test(hex))return "secondary"
-  // Official warning blue remains unchanged in core; its rendered tint uses
-  // Apple's increased-contrast blue reference (dark #5CB8FF, light #1E6EF4).
-  // A system-blue token may resolve to light mode in the black island, so
-  // explicitly select the dark reference there; further adjust light if needed.
-  if(hex.toUpperCase()==="#3764FF"){
-    return island?"#5CB8FF":{light:adjust("#1E6EF4","#F2F2F7"),dark:"#5CB8FF"}
-  }
   return island?adjust(hex,"#000000"):{light:adjust(hex,"#F2F2F7"),dark:adjust(hex,"#1C1C1E")}
+}
+
+// Warning UI colors from Apple's increased-contrast system color references.
+// Keep official meteorological severity/color metadata separate from presentation.
+// On the black Dynamic Island always use dark appearance, even in light mode.
+// For white warnings, use accessible neutral gray in light mode and white in dark.
+const WARNING_UI_COLORS:Record<string,{light:string,dark:string}>={
+  "白色":{light:"#6C6C70",dark:"#FFFFFF"},
+  "蓝色":{light:"#1E6EF4",dark:"#5CB8FF"},
+  "黄色":{light:"#A16A00",dark:"#FEDF43"},
+  "橙色":{light:"#C55300",dark:"#FFA056"},
+  "红色":{light:"#E9152D",dark:"#FF6165"}
+}
+export function warningTint(level:string,island=false){
+  const c=Object.prototype.hasOwnProperty.call(WARNING_UI_COLORS,level)?WARNING_UI_COLORS[level]:WARNING_UI_COLORS["白色"]
+  return island?adjust(c.dark,"#000000"):{light:adjust(c.light,"#F2F2F7"),dark:adjust(c.dark,"#1C1C1E")}
 }
