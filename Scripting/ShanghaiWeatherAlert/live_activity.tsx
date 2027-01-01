@@ -51,11 +51,17 @@ function Trend({s,compact=false,side=false,lock=false,tall=false}:{s:ActivitySta
     </HStack>
   </VStack>
 }
+// Same short Chinese AQI category labels as the home-screen widgets.
+function rating(q:number|null){
+  if(q===null)return "暂无数据"
+  const cat=aqiCategory(q)
+  return cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||"暂无数据"
+}
 function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
   if(!s.n&&s.q===null)return <EmptyView/>
   if(!s.n){
     const q=s.q as number,cat=aqiCategory(q),color=labelTint(cat?.color,!lock)
-    const status=cat?.rank===2?"敏感人群":cat?.rank===4?"很不健康":cat?.label||""
+    const status=rating(q)
     return <HStack alignment={lock?"center":"top"} spacing={12} frame={{maxWidth:"infinity",alignment:lock?"center":"top"}} padding={lock?{horizontal:8,vertical:10}:{horizontal:4,top:0,bottom:4}}>
       <VStack alignment="center" spacing={1} frame={{width:72,alignment:"center"}}>
         <Text font={13} foregroundStyle="secondary" fontWeight="regular">AQI</Text>
@@ -76,8 +82,11 @@ function Detail({s,lock=false}:{s:ActivityState,lock?:boolean}){
     </VStack>
     <VStack alignment="center" spacing={4} frame={{maxWidth:"infinity",alignment:"center"}}>
       <HStack alignment="center" spacing={5}>
-        <Text font={12} foregroundStyle="secondary">AQI</Text>
-        <Text font={q!==null&&String(q).length>=4?23:s.n===1?32:28} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={q===null?"AQI 暂无数据":"AQI "+q+"，"+(cat?.label||"")}>{q===null?"—":String(q)}</Text>
+        <Text font={q!==null&&String(q).length>=4?23:s.n===1?30:28} fontWeight="semibold" foregroundStyle={color} lineLimit={1} accessibilityLabel={q===null?"AQI 暂无数据":"AQI "+q+"，"+(cat?.label||"")}>{q===null?"—":String(q)}</Text>
+        <VStack alignment="leading" spacing={1}>
+          <Text font={11} foregroundStyle="secondary">AQI</Text>
+          <Text font={11} fontWeight="medium" foregroundStyle={color} lineLimit={1}>{rating(q)}</Text>
+        </VStack>
       </HStack>
       <Trend s={s} side tall compact lock={lock}/>
     </VStack>
