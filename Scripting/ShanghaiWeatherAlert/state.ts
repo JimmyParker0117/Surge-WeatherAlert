@@ -1,7 +1,7 @@
 import {displayAlerts,validAqi,forecastPoints} from "./core"
 export const KEY="sh-weather-scripting-v1"
 export type Warning={area:string,type:string,level:string,time:string,content:string}
-export type RecordState={active:Record<string,Warning>,lastOK:number,weatherError:string,aqi:number|null,aqiTime:number,aqiError:string,forecast:{time:number,value:number|null}[],forecastFetched:number,forecastError:string,at:number,count:number,id:string|null,untracked?:boolean,activity:string,widget:string}
+export type RecordState={active:Record<string,Warning>,lastOK:number,weatherError:string,aqi:number|null,aqiTime:number,aqiError:string,forecast:{time:number,value:number|null}[],forecastFetched:number,forecastError:string,at:number,count:number,id:string|null,untracked?:boolean,activity:string,widget:string,noticeWeather?:Record<string,Warning>,noticeAQI?:number}
 export function readRecord():RecordState {
   return Storage.get<RecordState>(KEY) || {active:{},lastOK:0,weatherError:"尚未查询",aqi:null,aqiTime:0,aqiError:"尚未查询",forecast:[],forecastFetched:0,forecastError:"尚未查询",at:0,count:0,id:null,activity:"未运行",widget:"未运行"}
 }
