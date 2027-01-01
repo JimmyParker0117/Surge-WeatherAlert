@@ -120,7 +120,7 @@ function displayAlerts(state) {
   });
   return Array.from(groups.values()).map(function(g){
     var {areas,...a}=g;
-    return {...a,displayArea:["上海","宝山"].filter(function(x){return areas.has(x);}).join("、")};
+    return {...a,displayArea:["上海","宝山"].filter(function(x){return areas.has(x);}).join("&")};
   });
 }
 function title(a) { return a.type + a.level + '预警'; }
