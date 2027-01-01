@@ -2,7 +2,7 @@ import {LiveActivity,Widget,Notification} from "scripting"
 import {parse,parseIQAir,validAqi,timeLabel} from "./core"
 import {readRecord,writeRecord,activityDecision} from "./state"
 import {ACTIVITY_NAME,WeatherActivity} from "./live_activity"
-import {weatherChanges,airChange} from "./notice"
+import {weatherChanges,airNotice} from "./notice"
 const WEATHER="https://d1.weather.com.cn/shweather/alarm.json"
 const IQAIR="https://www.iqair.cn/cn/air-quality/china/shanghai/shanghai"
 async function fetchText(url:string,headers:Record<string,string>){
@@ -29,23 +29,38 @@ export async function refresh(){
   // snapshot only on a confirmed successful fetch and successful scheduling.
   let noticeStatus="无变化"
   const errors:string[]=[],sent:string[]=[]
-  async function send(title:string,body:string,threadIdentifier:string){
-    const result:unknown=await Notification.schedule({title,body,threadIdentifier,silent:false})
+  async function send(notice:{title:string,subtitle:string,body:string,iconImageData:{systemImage:string,color:string}},threadIdentifier:string){
+    const {title,subtitle,body,iconImageData}=notice
+    const result:unknown=await Notification.schedule({title,subtitle,body,iconImageData,threadIdentifier,silent:false})
     if(result===false)throw Error("通知未获准或安排失败")
+  }
+  if(air.status==="fulfilled"&&validAqi(r,Date.now())&&r.aqi!==null){
+    try{
+      const notice=airNotice(r.noticeAQI,r.aqi)
+      if(notice){await send(notice,"sh-air-quality");sent.push("AQI")}
+      r.noticeAQI=r.aqi;writeRecord(r)
+    }catch(e){errors.push("AQI通知："+String(e))}
   }
   if(weather.status==="fulfilled"){
     try{
       const changes=weatherChanges(r.noticeWeather,r.active)
-      if(changes.length){await send("上海气象预警",changes.join("\n"),"sh-weather-alert");sent.push("气象")}
-      r.noticeWeather={...r.active};writeRecord(r)
+      // iOS usually puts newer notifications first, so submit lower-priority
+      // notices first and Baoshan-only notices last. OS controls final display.
+      let count=0
+      for(const notice of changes.slice().reverse()){
+        try{
+          await send(notice,"sh-weather-alert")
+          const delivered={...(r.noticeWeather||{})}
+          for(const id of notice.ids){
+            if(r.active[id])delivered[id]=r.active[id]
+            else delete delivered[id]
+          }
+          r.noticeWeather=delivered;writeRecord(r);count++
+        }catch(e){errors.push("气象通知："+String(e))}
+      }
+      if(count)sent.push("气象 "+count+" 条")
+      if(count===changes.length){r.noticeWeather={...r.active};writeRecord(r)}
     }catch(e){errors.push("气象通知："+String(e))}
-  }
-  if(air.status==="fulfilled"&&validAqi(r,Date.now())&&r.aqi!==null){
-    try{
-      const change=airChange(r.noticeAQI,r.aqi)
-      if(change){await send("上海空气质量",change,"sh-air-quality");sent.push("AQI")}
-      r.noticeAQI=r.aqi;writeRecord(r)
-    }catch(e){errors.push("AQI通知："+String(e))}
   }
   if(sent.length)noticeStatus="已请求 "+sent.join("、")
   if(errors.length){noticeStatus+="；"+errors.join("；");console.error(errors.join("；"))}
