@@ -3,6 +3,7 @@ import {parse,parseIQAir,validAqi,timeLabel} from "./core"
 import {readRecord,writeRecord,activityDecision} from "./state"
 import {ACTIVITY_NAME,WeatherActivity} from "./live_activity"
 import {weatherChanges,airNotice} from "./notice"
+import {notificationIcon} from "./notification_icon"
 const WEATHER="https://d1.weather.com.cn/shweather/alarm.json"
 const IQAIR="https://www.iqair.cn/cn/air-quality/china/shanghai/shanghai"
 async function fetchText(url:string,headers:Record<string,string>){
@@ -31,7 +32,8 @@ export async function refresh(){
   const errors:string[]=[],sent:string[]=[]
   async function send(notice:{title:string,subtitle:string,body:string,iconImageData:{systemImage:string,color:string}},threadIdentifier:string){
     const {title,subtitle,body,iconImageData}=notice
-    const result:unknown=await Notification.schedule({title,subtitle,body,iconImageData,threadIdentifier,silent:false})
+    const image=await notificationIcon(iconImageData)
+    const result:unknown=await Notification.schedule({title,subtitle,body,iconImageData:image,threadIdentifier,silent:false})
     if(result===false)throw Error("通知未获准或安排失败")
   }
   if(air.status==="fulfilled"&&validAqi(r,Date.now())&&r.aqi!==null){
